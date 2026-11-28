@@ -1,2 +1,4 @@
 /install https://github.com/iddar/uncontainer/releases/latest/download/install.sh 302
 /releases https://github.com/iddar/uncontainer/releases 302
+/docs/agents/ /docs/guides/agents/ 301
+/docs/agents/server.pl /docs/guides/agents/server.pl 301

@@ -26,8 +26,38 @@ export function architecture() {
   </figure>`;
 }
 
-export function mapping(title, host, guest, note, outbound = false) {
-  return `<div class="mapping"><h3>${title}</h3><div class="endpoints">
-    <code>${host}</code><span class="arrow ${outbound ? "left" : ""}" aria-label="${outbound ? "from guest to host" : "from host to guest"}" role="img"></span><code>${guest}</code>
-    </div>${note ? `<p>${note}</p>` : ""}</div>`;
+export function fleet() {
+  const rows = [
+    ["feat/api", "57155"],
+    ["fix/login", "57161"],
+    ["chore/deps", "57170"],
+  ]
+    .map(
+      ([branch, port]) => `<li><code class="branch">${branch}</code>
+      <span class="wire" aria-hidden="true"></span>
+      <span class="vm"><b>Linux</b> :3000<small>files · processes · Docker</small></span>
+      <span class="wire" aria-hidden="true"></span>
+      <code class="port">127.0.0.1:${port}</code></li>`,
+    )
+    .join("");
+  return `<figure class="fleet" aria-labelledby="fleet-caption">
+    <figcaption id="fleet-caption">Three worktrees, three isolated sessions</figcaption>
+    <div class="fleet-head" aria-hidden="true"><span>Worktree</span><span>Guest, in memory</span><span>Host port</span></div>
+    <ul>${rows}</ul>
+    <div class="disk" aria-label="Host disk">
+      <div class="disk-title"><span>Host disk</span><span>budget <code>cacheMaxSize</code></span></div>
+      <div class="disk-bar" aria-hidden="true"><span class="images"></span><span class="caches"></span></div>
+      <dl><dt><i class="images"></i>Guest images</dt><dd>one per distro, shared</dd>
+      <dt><i class="caches"></i>Package downloads</dt><dd>compressed, capped</dd>
+      <dt><i class="none"></i>Builds, node_modules, volumes</dt><dd>never written here</dd></dl>
+    </div>
+  </figure>`;
+}
+
+export function snippet(text, label) {
+  const escaped = text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  return `<div class="command snippet">${label ? `<span class="snippet-label">${label}</span>` : ""}<code>${escaped}</code><button type="button" data-copy>Copy</button></div>`;
 }
