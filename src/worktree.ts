@@ -106,25 +106,25 @@ async function bootGuest(
     ? (process.env.UNKERNEL_RELEASE_URL ??
       `https://github.com/pithings/unkernel/releases/download/v${unkernelPackage.version}/`)
     : undefined;
-  const distro =
+  let distro =
     image === "debian:docker"
       ? dockerImagePath
       : await fetchDistro(image, { releaseUrl });
   if (!distro) throw new Error("The debian:docker image has not been prepared");
-  if (!Bun.isStandaloneExecutable)
-    return createKernel({ net, cpus, memoryMiB, distro });
-  const kernel = Bun.embeddedFiles.find(
-    (file) => "name" in file && file.name === "unkernel.wasm",
-  );
-  if (!kernel)
-    throw new Error("The executable is missing its embedded unkernel.wasm");
-  return createKernel({
-    net,
-    cpus,
-    memoryMiB,
-    distro,
-    kernel: await kernel.bytes(),
-  });
+  let kernel: Uint8Array | undefined;
+  if (Bun.isStandaloneExecutable) {
+    const embedded = Bun.embeddedFiles.find(
+      (file) => "name" in file && file.name === "unkernel.wasm",
+    );
+    if (!embedded)
+      throw new Error("The executable is missing its embedded unkernel.wasm");
+    kernel = await embedded.bytes();
+  }
+  if (image === "alpine" && !process.env.UNKERNEL_RELEASE_URL) {
+    const { alpineImage } = await import("./alpine.js");
+    distro = await alpineImage(distro, kernel);
+  }
+  return createKernel({ net, cpus, memoryMiB, distro, kernel });
 }
 
 export async function openWorktree({

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stream project caches to `.tar.zst` on the host. Restore in Debian and the updated Alpine guest, with host-side decoding for older images and continued support for `.tar.gz` snapshots.
+
 ## 0.3.0 - 2026-11-28
 
 ### Added
