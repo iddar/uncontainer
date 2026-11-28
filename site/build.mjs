@@ -2,7 +2,8 @@ import { cp, mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { home } from "./home.mjs";
 
-import { docsPages } from "./docs.mjs";
+import { docsPages, llmsTxt } from "./docs.mjs";
+import { origin } from "./components.mjs";
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 await mkdir("dist", { recursive: true });
@@ -12,3 +13,4 @@ for (const { path, html } of docsPages()) {
   await mkdir(`dist${path}`, { recursive: true });
   await writeFile(`dist${path}index.html`, html);
 }
+await writeFile("dist/llms.txt", llmsTxt(origin));
