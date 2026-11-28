@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Apply host source edits to an open Git worktree session with `session sync`. Conflicts identify guest edits before synchronization.
+
 ## 0.2.0 - 2026-11-27
 
 ### Added

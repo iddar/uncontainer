@@ -377,3 +377,104 @@ test("only opted-in worktrees of the same repo and distro reuse a named cache", 
     await rm(dir, { recursive: true, force: true });
   }
 }, 130_000);
+
+test("session sync preserves private files, checks conflicts before writing and tracks the worktree", async () => {
+  const root = await mkdtemp(join(tmpdir(), "uncontainer-sync-"));
+  const put = (name: string, data: string) => writeFile(join(root, name), data);
+  const sync = () => cli(root, "session", "sync");
+  const guest = (script: string) =>
+    cli(root, "session", "exec", "--", "sh", "-ec", script);
+  const git = (...args: string[]) =>
+    expect(Bun.spawnSync(["git", ...args], { cwd: root }).exitCode).toBe(0);
+  let id = "";
+  try {
+    git("init", "-q");
+    await put(".gitignore", "ignored\n");
+    await put("ignored", "original ignored");
+    await put("app", "original");
+    await put("remove", "old");
+    await put("now-private", "leave me");
+    git("add", "app", "remove", ".gitignore");
+    const opened = cli(root, "session", "open");
+    expect(opened.code).toBe(0);
+    id = opened.stdout.split("\t")[0];
+    expect(
+      guest(
+        "mkdir -p node_modules/p build; echo installed > node_modules/p/index; echo local > build/artifact; echo -n private > app",
+      ).code,
+    ).toBe(0);
+    await put("app", "updated");
+    await put("ignored", "host ignored");
+    await put(".gitignore", "ignored\nnow-private\n");
+    await rm(join(root, "now-private"));
+    await rm(join(root, "remove"));
+    await mkdir(join(root, "src"));
+    await put("src/hello world", "new source");
+    await put("package-lock.json", "{}");
+    const conflict = sync();
+    expect(conflict.code).toBe(1);
+    expect(conflict.stderr).toContain('"app"');
+    expect(
+      guest(
+        'test ! -e "src/hello world"; test -e remove; test "$(cat app)" = private; printf original > app',
+      ).code,
+    ).toBe(0);
+    const result = sync();
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("run npm ci");
+    expect(
+      guest(
+        'test "$(cat app)" = updated; test "$(cat "src/hello world")" = "new source"; test ! -e remove; test "$(cat ignored)" = "original ignored"; test "$(cat now-private)" = "leave me"; test -f node_modules/p/index; test -f build/artifact',
+      ).code,
+    ).toBe(0);
+    expect(cli(root, "session", "open").stdout).toBe(opened.stdout);
+    expect(sync().stdout).toContain("up to date");
+    const active = Bun.spawn(
+      [
+        process.execPath,
+        entrypoint,
+        "session",
+        "exec",
+        "--",
+        "sh",
+        "-ec",
+        "echo ready; while [ ! -e /tmp/finish-sync-test ]; do sleep 0.1; done",
+      ],
+      { cwd: root, stdout: "pipe", stderr: "pipe" },
+    );
+    await active.stdout.getReader().read();
+    try {
+      expect(sync().stderr).toContain("active session commands");
+    } finally {
+      guest("touch /tmp/finish-sync-test");
+      await active.exited;
+    }
+
+    expect(guest("mv src build/old-src; ln -s build/old-src src").code).toBe(0);
+    await put("src/hello world", "another edit");
+    expect(sync().stderr).toContain('"src/hello world"');
+    expect(
+      guest('test "$(cat build/old-src/hello\\ world)" = "new source"').code,
+    ).toBe(0);
+  } finally {
+    if (id) cli(root, "session", "close", id);
+    await rm(root, { recursive: true, force: true });
+  }
+}, 130_000);
+
+test("sessions outside Git continue accepting commands", async () => {
+  const root = await mkdtemp(join(tmpdir(), "uncontainer-no-git-"));
+  let id = "";
+  try {
+    const opened = cli(root, "session", "open");
+    expect(opened.code).toBe(0);
+    id = opened.stdout.split("\t")[0];
+    expect(cli(root, "session", "sync").stderr).toContain("Git worktree");
+    expect(cli(root, "session", "exec", "--", "echo", "ready").stdout).toBe(
+      "ready\n",
+    );
+  } finally {
+    if (id) cli(root, "session", "close", id);
+    await rm(root, { recursive: true, force: true });
+  }
+}, 130_000);

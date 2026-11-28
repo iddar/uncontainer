@@ -41,7 +41,7 @@ uncontainer session exec -- cat build-status
 
 Record the ID printed by `open`. Opening the same worktree reuses its session. Agents sharing that worktree also share its guest files and processes. Each command starts in `/work` at the copied worktree root. In a monorepo, select the app inside the guest, for example `sh -c 'cd apps/api && ./test.sh'`.
 
-Later host edits enter a fresh `run` immediately. To refresh a persistent session, first account for any guest-only changes and services, then close and reopen it. Closing discards its guest state.
+After editing a Git worktree on the host, use `uncontainer session sync` if the CLI supports it. Tracked files and new non-ignored source files enter the existing guest. Its dependencies, processes and build outputs persist. Wait for foreground commands and pause background processes that write source during sync. Review any conflicting paths and reconcile both versions before retrying. If the package lock changed, run the project’s dependency install command again. With older binaries, account for guest-only work before closing and reopening to refresh the snapshot.
 
 For a service, request the port when opening the session, for example `uncontainer session open --forward 8080:3000`. Start the service on guest port 3000 and connect from the host at `127.0.0.1:8080`. Pick distinct host ports for concurrent worktrees.
 
