@@ -1,4 +1,4 @@
-import { architecture, brand, command, fleet } from "./components.mjs";
+import { architecture, brand, command, fleet, meta } from "./components.mjs";
 
 const github = "https://github.com/iddar/uncontainer";
 
@@ -91,7 +91,7 @@ export function home() {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#141516"><title>unContainer — An isolated Linux for every agent</title>
-<meta name="description" content="Give each Git worktree its own disposable Linux session. Builds, dependencies and Docker state live in guest memory, so parallel agents don't fill your disk.">
+${meta({ title: "unContainer — An isolated Linux for every agent", description: "Give each Git worktree its own disposable Linux session. Builds, dependencies and Docker state live in guest memory, so parallel agents don't fill your disk.", path: "/" })}
 <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg">
 <link rel="stylesheet" href="/style.css"><script defer src="/copy.js"></script></head><body>
 <a class="skip" href="#main">Skip to content</a>

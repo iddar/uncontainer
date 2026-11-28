@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "dev": "npm run build && wrangler dev --local --ip 127.0.0.1"
+    "dev": "npm run build && wrangler dev --local --ip 127.0.0.1",
+    "og": "\"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome\" --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --window-size=1200,630 --screenshot=public/og.png og/card.html"
   },
   "devDependencies": {
     "wrangler": "4.169.0"

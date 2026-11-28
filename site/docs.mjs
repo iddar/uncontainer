@@ -1,4 +1,4 @@
-import { brand, command, snippet } from "./components.mjs";
+import { brand, command, meta, snippet } from "./components.mjs";
 
 const github = "https://github.com/iddar/uncontainer";
 
@@ -164,7 +164,8 @@ pages.caches = {
   lead: "Download packages once in a networked worktree, then install them offline in every other worktree of the same project. Installed dependencies stay private to each guest.",
   body: () => `${h2("profiles", "Define an online and an offline profile")}
 <p>Create <code>uncontainer.json</code> at the worktree root. Each <code>caches</code> entry names a directory under the guest’s <code>/home/user/.cache</code>.</p>
-${snippet(`{
+${snippet(
+  `{
   "cacheMaxSize": "512MiB",
   "profiles": {
     "deps": {
@@ -179,7 +180,9 @@ ${snippet(`{
       "caches": ["uv"]
     }
   }
-}`, "uncontainer.json")}
+}`,
+  "uncontainer.json",
+)}
 <p>Check what the CLI sees:</p>
 ${block("uncontainer profile list --json")}
 ${h2("warm", "Warm the cache once")}
@@ -228,10 +231,13 @@ ${block("uncontainer session open --distro debian:docker --network full --publis
 ${note("<strong>Registry pulls follow the guest’s network policy.</strong> The default <code>none</code> blocks them. Use <code>--network full</code>, or allow each registry host you need.")}
 ${h2("compose", "Run a Compose project")}
 <p>The current guest kernel cannot create Compose’s default bridge network. Use host networking inside the guest and publish the ports you want to reach from your machine:</p>
-${snippet(`services:
+${snippet(
+  `services:
   api:
     build: .
-    network_mode: host`, "compose.yaml")}
+    network_mode: host`,
+  "compose.yaml",
+)}
 ${block("uncontainer session exec -- docker compose up -d", "uncontainer session list")}
 <p>The <code>PORTS</code> column shows which host port reaches guest port 3000 for this worktree.</p>
 ${h2("ci", "Use it in CI and from agents")}
@@ -465,7 +471,8 @@ pages.config = {
   title: "uncontainer.json",
   lead: "Optional project configuration at the Git worktree root, or the current directory outside Git.",
   body: () => `${h2("example", "Example")}
-${snippet(`{
+${snippet(
+  `{
   "cacheMaxSize": "512MiB",
   "profiles": {
     "test": {
@@ -480,7 +487,9 @@ ${snippet(`{
       "allow": ["pypi.org:443", "files.pythonhosted.org:443"]
     }
   }
-}`, "uncontainer.json")}
+}`,
+  "uncontainer.json",
+)}
 ${h2("top-level", "Top-level keys")}
 ${table(
   ["Key", "Type", "Description"],
@@ -641,7 +650,7 @@ function render(id) {
   const next = pages[order[index + 1]];
   const section = sections.find(([, ids]) => ids.includes(id))[0];
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#141516"><title>${page.title} · unContainer Docs</title><meta name="description" content="${page.lead}">
+<meta name="theme-color" content="#141516"><title>${page.title} · unContainer Docs</title>${meta({ title: `${page.title} · unContainer Docs`, description: page.lead, path: page.path, type: "article" })}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><script defer src="/copy.js"></script></head>
 <body class="docs"><a class="skip" href="#main">Skip to content</a><header><div class="bar">${brand()}<nav aria-label="Main"><a href="/docs/"${id === "overview" ? ' aria-current="page"' : ""}>Docs</a><a href="${github}">GitHub ↗</a><a class="nav-cta" href="/docs/install/">Install</a></nav></div></header>
 <div class="docs-layout"><aside class="docs-sidebar"><details class="docs-menu" open><summary>Documentation</summary><nav aria-label="Documentation">${sidebar(id)}</nav></details><script>if (matchMedia("(max-width: 760px)").matches) document.querySelector(".docs-menu").open = false;</script></aside>
@@ -652,4 +661,39 @@ function render(id) {
 
 export function docsPages() {
   return order.map((id) => ({ path: pages[id].path, html: render(id) }));
+}
+
+// https://llmstxt.org: an index of the docs for language models, built from the same page registry.
+export function llmsTxt(origin) {
+  const plain = (html) =>
+    html
+      .replace(/<[^>]+>/g, "")
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&");
+  const raw = "https://raw.githubusercontent.com/iddar/uncontainer/main";
+  const groups = sections
+    .map(
+      ([title, ids]) =>
+        `## ${title}\n\n${ids.map((id) => `- [${plain(pages[id].title)}](${origin}${pages[id].path}): ${plain(pages[id].lead)}`).join("\n")}`,
+    )
+    .join("\n\n");
+  return `# unContainer
+
+> unContainer gives each Git worktree its own disposable Linux guest, running the Linux kernel in WebAssembly inside an ordinary host process. Guest writes (checkouts, dependencies, build outputs, Docker state) live in guest memory and are discarded when the run or session ends; only shared distro images and budgeted download caches are kept on the host disk.
+
+- CLI: \`uncontainer\`. Hosts: macOS ARM64 and Linux ARM64 with glibc. Guests: Debian (default), Alpine or Debian with Docker, all ARM64.
+- \`uncontainer run -- COMMAND\` runs one command in a fresh copy of the checkout and returns its exit code.
+- \`uncontainer session open\` keeps a guest per worktree; \`session exec\` runs commands in it; \`session close\` discards it.
+- Outbound network is off by default (\`--network none\`); allow specific endpoints with \`--allow HOST:PORT\`. Publish guest ports with \`--publish 3000\`.
+- Install: \`curl -fsSL ${origin}/install | sh\`. Agent skill: \`npx skills add iddar/uncontainer\`.
+
+${groups}
+
+## Optional
+
+- [Agent skill (SKILL.md)](${raw}/.agents/skills/uncontainer/SKILL.md): Instructions that teach Codex and Claude Code when to use runs and sessions.
+- [README](${raw}/README.md): Full project README in Markdown.
+- [Changelog](${raw}/CHANGELOG.md): Release history.
+`;
 }
