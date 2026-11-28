@@ -93,6 +93,46 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
   const versions = new Map<string, string | undefined>();
 
   const epochs = new Map<string, number>();
+  const fingerprints = new Map<string, string>();
+
+  // Fingerprint the private guest tree without reading package contents. Include
+  // inode change time so restoring a file's mtime cannot hide an ordinary rewrite.
+  // Ignore atime: reads by tar and the commands themselves can update it.
+  async function fingerprint(name: string) {
+    const path = guestRoot + "/" + name;
+    const args =
+      distro === "debian"
+        ? [path, "-printf", "%p\\0%D:%i:%y:%m:%U:%G:%n:%s:%T@:%C@\\0"]
+        : [
+            path,
+            "-print0",
+            "-exec",
+            "stat",
+            "-c",
+            "%d:%i:%f:%u:%g:%h:%s:%y:%z",
+            "{}",
+            "+",
+          ];
+    const child = await vm.spawn("find", args, { pty: false });
+    await child.stdin.close();
+    const hash = createHash("sha256");
+    const [end, , err] = await Promise.all([
+      child.ended,
+      child.stdout.pipeTo(
+        new WritableStream({
+          write(chunk) {
+            hash.update(chunk);
+          },
+        }),
+      ),
+      new Response(child.stderr).text(),
+    ]);
+    // If files disappeared mid-scan or find/stat could not read an entry,
+    // take the normal publication path instead of treating a partial scan as clean.
+    if (end.type === "exit" && end.code === 0 && !err)
+      return hash.digest("hex");
+  }
+
   async function restore(name: string) {
     const path = join(dir, name + ".tar.gz");
     const snapshot = locked(root, (db) => {
@@ -108,6 +148,7 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
     });
     if (!snapshot) return;
     const { currentEpoch, version, fd } = snapshot;
+    fingerprints.delete(name);
     if (fd === undefined) {
       const path = guestRoot + "/" + name;
       const made = await vm.exec("sh", [
@@ -152,6 +193,8 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
       ]);
       if (end.type !== "exit" || end.code !== 0)
         throw new Error(`Could not restore cache ${name}: ${err}`);
+      const restored = await fingerprint(name);
+      if (restored) fingerprints.set(name, restored);
       versions.set(name, version);
       epochs.set(name, currentEpoch);
     } finally {
@@ -161,6 +204,9 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
 
   async function publish(name: string) {
     const path = join(dir, name + ".tar.gz");
+    const signature = await fingerprint(name);
+    if (signature && signature === fingerprints.get(name)) return;
+    fingerprints.delete(name);
     const tmp = join(dir, randomUUID() + ".tmp");
     try {
       const child = await vm.spawn(
@@ -195,12 +241,13 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
         )
           return;
         if (
-          versions.get(name) &&
-          spawnSync("cmp", ["-s", tmp, path]).status === 0
-        )
-          return;
-        renameSync(tmp, path);
-        versions.set(name, generation(fileStat(path)));
+          !versions.get(name) ||
+          spawnSync("cmp", ["-s", tmp, path]).status !== 0
+        ) {
+          renameSync(tmp, path);
+          versions.set(name, generation(fileStat(path)));
+        }
+        if (signature) fingerprints.set(name, signature);
       });
     } finally {
       rmSync(tmp, { force: true });
