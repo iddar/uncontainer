@@ -96,7 +96,7 @@ ${meta({ title: "unContainer — An isolated Linux for every agent", description
 <link rel="stylesheet" href="/style.css"><script defer src="/copy.js"></script></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="bar">${brand()}
-<nav aria-label="Main"><a href="#disk">Disk</a><a href="#parallel">Parallel agents</a><a href="#isolation">Isolation</a><a href="/docs/">Docs</a><a class="nav-cta" href="#install">Install</a></nav></div></header>
+<nav aria-label="Main"><a href="#disk">Disk</a><a href="#parallel">Parallel agents</a><a href="#https">HTTPS</a><a href="#isolation">Isolation</a><a href="/docs/">Docs</a><a class="nav-cta" href="#install">Install</a></nav></div></header>
 <main id="main">
 
 <section class="hero"><div>
@@ -117,6 +117,9 @@ ${fleet()}</section>
 <p>A guest writes to an overlay held in memory, not to your disk. What unContainer does keep on the host is shared across worktrees and has a budget you set.</p></div>
 <div class="table-wrap"><table class="ledger"><thead><tr><th scope="col">What</th><th scope="col">Where it lives</th><th scope="col">When it goes away</th></tr></thead>
 <tbody>${ledger.map(ledgerRow).join("")}</tbody></table></div>
+<h3>How project caches are saved and restored</h3>
+<p>The host streams each new snapshot through zstd as it saves. Debian and updated Alpine guests decompress it as they restore. For older images without zstd, the host decompresses the stream and the guest unpacks it.</p>
+<p>Existing <code>.tar.gz</code> snapshots still open and switch to zstd on the next successful save. <a href="/docs/guides/caches/">Set up a shared cache →</a></p>
 <div class="split disk-controls"><div><h3>Set a ceiling once</h3>
 <p>Put <code>cacheMaxSize</code> in <code>uncontainer.json</code> at the primary checkout. It covers every worktree and distro of the project. When a new snapshot would pass the limit, the oldest ones go first.</p>
 <pre class="config"><code>{
@@ -143,6 +146,19 @@ feat/api   debian  203 MiB   2048 MiB   2     none     57155→3000
 fix/login  debian  255 MiB   1024 MiB   2     none     57161→3000</pre>
 <p class="terminal-note">Real output, trimmed to fit. Agents read the same fields with <code>session list --json</code>.</p></div></section>
 
+<section id="https" class="split"><div><p class="eyebrow">Local HTTPS · new in v0.4.0</p>
+<h2>A real <em>https://</em> URL for every branch.</h2>
+<p>Start a dev server with <code>--https</code> and its worktree gets its own name under <code>uncontainer.localhost</code>, signed by a local CA that only your account trusts.</p>
+<p>The URL survives restarts, even on a different guest port. While the app is down it answers 503 instead of reaching another branch.</p>
+<p>Source edits on the host are copied into the guest as you save, so Vite’s watcher sees them and hot updates arrive over WebSockets. HTTP/2 and HTTP/1.1 both work.</p>
+<p><a href="/docs/guides/https/">Guide: local HTTPS per worktree →</a></p></div>
+<div class="terminal" role="img" aria-label="Two worktrees served at their own HTTPS URLs">
+<div class="terminal-bar"><span></span><span></span><span></span></div>
+<p class="terminal-path">once per account</p>${command("uncontainer https enable")}
+<p class="terminal-path">~/checkout</p>${command("uncontainer run --https checkout:5173 -- ./node_modules/.bin/vite --port 5173 --strictPort")}<samp>https://checkout.uncontainer.localhost/</samp>
+<p class="terminal-path">~/catalog</p>${command("uncontainer run --https catalog:5173 -- ./node_modules/.bin/vite --port 5173 --strictPort")}<samp>https://catalog.uncontainer.localhost/</samp>
+<p class="terminal-note">macOS serves on port 443 through a user launch agent. On Linux, keep <code>uncontainer https proxy</code> running and the URLs end in <code>:8443</code>.</p></div></section>
+
 <section id="isolation" class="split"><div><p class="eyebrow">Isolation</p>
 <h2>Offline until you say otherwise.</h2>
 <p>New guests start with no outbound network. Allow exactly the registries a build needs, and nothing else answers. Guest DNS resolves only the names you listed.</p>
@@ -166,15 +182,16 @@ ${architecture()}</section>
 
 <section id="skills" class="split"><div><p class="eyebrow">Agent skill</p>
 <h2>Your agent knows when to use it.</h2>
-<p>The unContainer skill teaches Codex and Claude Code when a fresh check is enough, when to keep a session open for a build or a running service, and to close what it opened.</p>
+<p>The unContainer skill teaches Codex and Claude Code when a fresh check is enough, when to keep a session open for a build or a running service, how to serve a dev app at a local HTTPS URL, and to close what it opened.</p>
 <p><a href="${github}/blob/main/.agents/skills/uncontainer/SKILL.md">Read the skill on GitHub ↗</a></p></div>
 <div class="install-steps"><h3>Add the skill from your project root</h3>${command("npx skills add iddar/uncontainer", true)}
 <h3>Then ask</h3><blockquote>“Build this checkout in Linux, then run the tests in the same session using that build.”</blockquote>
-<blockquote>“Start the API on port 3000 in this worktree and tell me which host port to open.”</blockquote></div></section>
+<blockquote>“Start the API on port 3000 in this worktree and tell me which host port to open.”</blockquote>
+<blockquote>“Serve this branch’s Vite app over HTTPS as checkout and give me the URL.”</blockquote></div></section>
 
 <section id="install" class="split"><div><p class="eyebrow">Install</p><h2>One command. No daemon.</h2>
 <p>The installer verifies the archive checksum and puts <code>uncontainer</code> in <code>~/.local/bin</code>. The first run downloads the guest image once.</p>
-<p class="limits">Runs on macOS ARM64 and Linux ARM64 with glibc. Guests are ARM64. Host edits reach an open session when you close and reopen it.</p></div>
+<p class="limits">Runs on macOS ARM64 and Linux ARM64 with glibc. Guests are ARM64. Host edits reach an open session when you close and reopen it, and stream live into <code>run --https</code>. Local HTTPS needs <code>mkcert</code>.</p></div>
 <div class="install-steps"><h3>Install the CLI</h3>${command("curl -fsSL https://uncontainer.dev/install | sh", true)}<h3>Run your first Linux command</h3>${command("uncontainer run -- uname -m", true)}<samp>aarch64</samp><span role="status" class="sr" id="copy-status"></span></div></section>
 </main>
 <footer><div class="bar">${brand()}<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/releases">Releases ↗</a><a href="${github}">Source ↗</a></nav></div></footer></body></html>`;

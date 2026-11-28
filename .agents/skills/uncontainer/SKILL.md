@@ -1,6 +1,6 @@
 ---
 name: uncontainer
-description: Run CI checks in disposable Linux guests and reuse a guest per Git worktree for multi-command agent tasks with uncontainer. Use when testing a checkout with uncontainer, exposing a guest service, or inspecting and closing worktree sessions.
+description: Run CI checks in disposable Linux guests and reuse a guest per Git worktree for multi-command agent tasks with uncontainer. Use when testing a checkout with uncontainer, exposing a guest service, serving a worktree's dev app at a local HTTPS URL, or inspecting and closing worktree sessions.
 license: MIT
 ---
 
@@ -48,6 +48,28 @@ Record the ID printed by `open`. Opening the same worktree reuses its session. A
 Later host edits enter a fresh `run` immediately. To refresh a persistent session, first account for any guest-only changes and services, then close and reopen it. Closing discards its guest state.
 
 For a service, request the port when opening the session, for example `uncontainer session open --forward 8080:3000`. Start the service on guest port 3000 and connect from the host at `127.0.0.1:8080`. If the CLI advertises `--publish`, use `--publish 3000` for concurrent worktrees and read the assigned host port from `session list --json`.
+
+## Serve a dev app over HTTPS
+
+When the CLI help lists `--https` (v0.4.0 and later), a `run` can serve a worktree's HTTP dev server at a stable `https://NAME.uncontainer.localhost` URL. Use it when the user wants to open the app in a browser, compare branches side by side, or needs HTTPS, HTTP/2 or WebSockets such as Vite HMR.
+
+Local HTTPS needs one-time trust for the user's account. `uncontainer https enable` changes the system and browser trust stores, asks for confirmation and, on macOS, for the account password. Do not run `https enable` or `https disable` yourself. If `run --https` reports `Enable local HTTPS first`, ask the user to run `uncontainer https enable` and continue once they confirm.
+
+Start the server from the target worktree as a long-running command, in the background or a separate terminal:
+
+```sh
+uncontainer run --https checkout:5173 -- ./node_modules/.bin/vite --port 5173 --strictPort
+```
+
+- The name uses lowercase letters, digits and hyphens. Reuse the same name when restarting so the URL stays the same. Omitting it (`--https 5173`) derives a stable name from the worktree path. A name already registered by another worktree is rejected, so pick a branch-specific one.
+- Make the server listen on the guest port you passed and keep it fixed, for example with `--strictPort`. The proxy connects to `127.0.0.1` inside the guest, so the server must accept IPv4 loopback connections. If it binds only to `::1`, pass a host such as `--host 127.0.0.1`.
+- The CLI prints the URL to stderr. Report that exact URL to the user. macOS serves on port 443; on Linux the URL includes the proxy port, 8443 by default.
+- On Linux, if the CLI says `Start the listener in another terminal: uncontainer https proxy`, the URL only works while that proxy runs. Start it as a separate long-running process or ask the user to.
+- Host edits to regular files are copied into the guest as you save, so the dev server's watcher picks them up. Changes under `node_modules`, `.git` or `.vite`, and symlinks, are not synced: restart the run after reinstalling dependencies.
+- If the app exits, its URL returns 503 until a run with the same name starts again, possibly on a different guest port.
+- `--https` works only with `run`, once per command. It does not apply to `session open`.
+
+Stop the run when the user no longer needs the preview.
 
 ## Release resources
 

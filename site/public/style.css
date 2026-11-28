@@ -1090,3 +1090,11 @@ samp.fail {
   top: 10px;
   right: 10px;
 }
+.split > *,
+.hero > * {
+  min-width: 0;
+}
+.guide p code,
+.guide li code {
+  overflow-wrap: anywhere;
+}

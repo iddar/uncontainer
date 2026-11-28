@@ -64,7 +64,7 @@ pages.install = {
   title: "Install unContainer",
   lead: "Install the CLI with one command, then add the agent skill to the projects where Codex or Claude Code should use it.",
   body: () => `${h2("requirements", "Requirements")}
-<ul><li>macOS ARM64, or Linux ARM64 with glibc.</li><li><code>tar</code> on the host. Git enables worktree and branch detection.</li><li>Network access on the host the first time each guest image is used.</li></ul>
+<ul><li>macOS ARM64, or Linux ARM64 with glibc.</li><li><code>tar</code> on the host. Git enables worktree and branch detection.</li><li>Network access on the host the first time each guest image is used.</li><li>Optional: <code>mkcert</code> for <a href="/docs/guides/https/">local HTTPS</a>.</li></ul>
 ${h2("install-cli", "Install the CLI")}
 ${block("curl -fsSL https://uncontainer.dev/install | sh")}
 <p>The installer verifies the release archive against its SHA-256 checksum and installs <code>uncontainer</code> in <code>~/.local/bin</code>. Add that directory to your <code>PATH</code> if your shell doesn’t already include it. For manual downloads, use <a href="/releases">GitHub Releases</a>.</p>
@@ -248,6 +248,51 @@ ${h2("cleanup", "What closing removes")}
 <p><code>uncontainer session close</code> discards the session’s daemon, pulled images, containers and volumes. The prepared base image stays in <code>~/.cache/uncontainer/images</code> for other worktrees.</p>`,
 };
 
+const httpsSteps = [
+  ["enable", "Enable HTTPS for your account"],
+  ["linux-proxy", "On Linux, start the proxy"],
+  ["run-apps", "Start each worktree’s app"],
+  ["open", "Open the URLs"],
+  ["restart", "Restart without changing the URL"],
+  ["disable", "Remove trust"],
+];
+pages.https = {
+  path: "/docs/guides/https/",
+  label: "Local HTTPS",
+  title: "Serve each worktree over HTTPS",
+  lead: "Give every worktree’s dev server a stable https:// URL under uncontainer.localhost, with hot reload, trusted only by your own account.",
+  body: () => {
+    const heading = steps(httpsSteps);
+    return `<p>You’ll need the unContainer CLI v0.4.0 or later and <code>mkcert</code> on the host. Your app runs inside the guest, so its runtime (for example Node and Vite) must be available there for Linux ARM64.</p>
+${heading(0)}
+<p>Run this once per account. It checks for <code>mkcert</code>, explains the trust change and asks for confirmation.</p>
+${block("uncontainer https enable")}
+<ul><li><strong>macOS.</strong> Install <code>mkcert</code> with <code>brew install mkcert</code>. Approve the macOS dialog with your account password. A user LaunchAgent then owns the IPv4 and IPv6 loopback sockets on port 443.</li>
+<li><strong>Linux.</strong> Install <code>mkcert</code> and the NSS <code>certutil</code> tool (Debian package <code>libnss3-tools</code>). Open your browser profile at least once before enabling. The CLI installs the root in the account’s Chromium NSS databases and in existing Firefox profiles under <code>~/.mozilla/firefox</code> and <code>~/.config/mozilla/firefox</code>. Restart the browser afterwards.</li></ul>
+${heading(1)}
+<p>macOS needs nothing here. On Linux, keep the listener running in another terminal. It uses port 8443 unless you pick another free loopback port.</p>
+${block("uncontainer https proxy", "uncontainer https proxy --port 9443")}
+${heading(2)}
+<p>From each worktree, start an ordinary HTTP server and name it with <code>--https NAME:GUEST_PORT</code>:</p>
+${block("cd ../checkout", "uncontainer run --https checkout:5173 -- ./node_modules/.bin/vite --port 5173 --strictPort")}
+${block("cd ../catalog", "uncontainer run --https catalog:5173 -- ./node_modules/.bin/vite --port 5173 --strictPort")}
+<ul><li>Names use lowercase letters, digits and hyphens, up to 63 characters.</li>
+<li>Omit the name (<code>--https 5173</code>) to get a stable short name derived from the worktree path.</li>
+<li>A name belongs to the worktree that registered it. Using it from another worktree fails.</li>
+<li><code>--https</code> works with <code>run</code>, once per command.</li></ul>
+${heading(3)}
+<p>The CLI prints each URL, such as <code>https://checkout.uncontainer.localhost/</code> on macOS or <code>https://catalog.uncontainer.localhost:8443/</code> on Linux.</p>
+<p>The proxy speaks HTTP/2, HTTP/1.1 and WebSockets. Vite works with its default HMR client settings. Edits to regular source files in the host worktree are copied into the guest as you save, so the app’s file watcher sees them. Live updates skip symlinks, Git metadata, <code>node_modules</code> and <code>.vite</code>.</p>
+${heading(4)}
+<p>If the app exits, its URL answers 503. Run it again from the same worktree with the same name. It can listen on a different guest port and keep the same URL:</p>
+${block("uncontainer run --https checkout:5199 -- ./node_modules/.bin/vite --port 5199 --strictPort")}
+<p>Before forwarding bytes, the proxy checks each upstream connection against the registered command’s guest PID namespace. Processes the command starts belong to that instance. Other worktrees keep their own registrations and guests.</p>
+${heading(5)}
+${block("uncontainer https disable")}
+<p>Stops the listener, deletes the HTTPS keys and removes browser trust. macOS may ask for your account password again. Until then, the account’s private CA lives under <code>~/.local/share/uncontainer/https</code> (or <code>$XDG_DATA_HOME/uncontainer/https</code>). Keep its key private.</p>`;
+  },
+};
+
 pages.sessions = {
   path: "/docs/concepts/sessions/",
   label: "Runs and sessions",
@@ -260,7 +305,7 @@ ${h2("run", "Runs")}
 ${h2("session", "Session lifecycle")}
 <ul><li><strong>Open.</strong> <code>session open</code> boots a guest for the current worktree. Opening it again from the same worktree reuses the running session.</li>
 <li><strong>Exec.</strong> <code>session exec -- COMMAND</code> runs in <code>/work</code>. Commands share files, processes and localhost.</li>
-<li><strong>Refresh.</strong> Host edits made after startup enter the guest when you close and reopen the session. A fresh <code>run</code> always sees them.</li>
+<li><strong>Refresh.</strong> Host edits made after startup enter the guest when you close and reopen the session. A fresh <code>run</code> always sees them, and <code>run --https</code> copies them in as you save.</li>
 <li><strong>Close.</strong> <code>session close</code> discards guest state, including build outputs and Docker data.</li></ul>
 ${h2("sharing", "Sharing a session")}
 <p>Agents working in the same worktree share its session. One agent can start a service while another runs tests against it. Coordinate before closing a shared session.</p>
@@ -318,6 +363,11 @@ ${table(
       "Guest distro images",
       "<code>~/.cache/uncontainer/images</code>, one per distro",
       "Kept for offline reuse",
+    ],
+    [
+      "Local HTTPS CA and URL registry",
+      "<code>~/.local/share/uncontainer/https</code>, private to your account",
+      "<code>uncontainer https disable</code>",
     ],
     [
       "Named download caches",
@@ -388,7 +438,9 @@ ${table(
     ["<code>--publish 8080:3000</code>", "Fixed: <code>127.0.0.1:8080</code>"],
   ],
 )}
-<p><code>--forward</code> is an alias. Repeat the flag for more services. Both <code>run</code> and <code>session open</code> accept it. An assigned port lasts for the session, including when you reopen it from the same worktree. Find it in the <code>forwards</code> field of <code>session list --json</code>.</p>`,
+<p><code>--forward</code> is an alias. Repeat the flag for more services. Both <code>run</code> and <code>session open</code> accept it. An assigned port lasts for the session, including when you reopen it from the same worktree. Find it in the <code>forwards</code> field of <code>session list --json</code>.</p>
+${h2("https", "HTTPS URLs")}
+<p>Instead of a loopback port, <code>run --https NAME:GUEST_PORT</code> serves an app at <code>https://NAME.uncontainer.localhost</code> through a per-account proxy: port 443 on macOS, 8443 by default on Linux. The URL stays the same across restarts of that worktree’s app. See <a href="/docs/guides/https/">Serve each worktree over HTTPS</a>.</p>`,
 };
 
 pages.cli = {
@@ -443,8 +495,16 @@ ${table(
       "",
       "Approves downloading the <code>debian:docker</code> image.",
     ],
+    [
+      "<code>--https</code>",
+      "[NAME:]GUEST_PORT",
+      "<code>run</code> only, once. Serves the app at <code>https://NAME.uncontainer.localhost</code> and copies host edits live. Requires <code>https enable</code>.",
+    ],
   ],
 )}
+${h2("https", "<code>uncontainer https</code>")}
+${block("uncontainer https enable", "uncontainer https disable", "uncontainer https proxy [--port PORT]")}
+<p><code>enable</code> creates a private CA with <code>mkcert</code> and trusts it for your account after confirmation. On macOS it also installs a user LaunchAgent listening on port 443. <code>disable</code> stops the listener, deletes the keys and removes trust. <code>proxy</code> runs the listener in the foreground on Linux, on port 8443 by default. See <a href="/docs/guides/https/">the HTTPS guide</a>.</p>
 ${h2("session-exec", "<code>uncontainer session exec</code>")}
 ${block("uncontainer session exec -- COMMAND [ARGS...]")}
 <p>Runs a command in the current worktree’s session, in <code>/work</code>.</p>
@@ -614,7 +674,7 @@ ${table(
 
 const sections = [
   ["Get started", ["overview", "install"]],
-  ["Guides", ["worktrees", "agents", "caches", "docker"]],
+  ["Guides", ["worktrees", "agents", "caches", "docker", "https"]],
   ["Concepts", ["sessions", "storage", "network"]],
   ["Reference", ["cli", "config", "json"]],
 ];
@@ -686,6 +746,7 @@ export function llmsTxt(origin) {
 - \`uncontainer run -- COMMAND\` runs one command in a fresh copy of the checkout and returns its exit code.
 - \`uncontainer session open\` keeps a guest per worktree; \`session exec\` runs commands in it; \`session close\` discards it.
 - Outbound network is off by default (\`--network none\`); allow specific endpoints with \`--allow HOST:PORT\`. Publish guest ports with \`--publish 3000\`.
+- Local HTTPS: run \`uncontainer https enable\` once, then \`uncontainer run --https NAME:PORT -- COMMAND\` serves the app at https://NAME.uncontainer.localhost/ with live source sync.
 - Install: \`curl -fsSL ${origin}/install | sh\`. Agent skill: \`npx skills add iddar/uncontainer\`.
 
 ${groups}

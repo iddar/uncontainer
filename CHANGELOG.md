@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-11-28
+
+### Added
+
+- Serve a worktree at a stable HTTPS URL with `uncontainer run --https [NAME:]GUEST_PORT`. Vite hot updates travel over WebSockets. Restarting a registered app can reuse its URL with a different guest port.
+- Enable or remove local HTTPS trust for the current account with `uncontainer https enable` and `disable`. macOS uses a user launch agent on port 443. Linux provides a foreground proxy on port 8443 by default.
 - Stream project caches to `.tar.zst` on the host. Restore in Debian and the updated Alpine guest, with host-side decoding for older images and continued support for `.tar.gz` snapshots.
 
 ## 0.3.0 - 2026-11-28
