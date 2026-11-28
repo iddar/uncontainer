@@ -9,6 +9,7 @@ import { guestNetwork, type NetworkPolicy } from "./network.js";
 
 import { defaultDistro, type Distro } from "./project.js";
 
+import { prepareSync } from "./sync.js";
 import { projectCaches } from "./cache.js";
 
 export type Forward = { host: number; guest: number };
@@ -164,6 +165,7 @@ export async function openWorktree({
       }
     }
     return {
+      prepareSync: (git: boolean) => prepareSync(vm, git),
       run: cached
         ? (...args: Parameters<typeof run>) => cached(() => run(...args))
         : run,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Apply host source edits to an open Git worktree session with `session sync`. Conflicts identify guest edits before synchronization.
+
 ### Changed
 
 - Skip recompressing unchanged project caches after foreground commands and stream changed snapshots through host gzip.

@@ -14,6 +14,7 @@ import {
 const usage = `Usage:
   uncontainer run [--profile NAME] [--distro debian|alpine] [--cpus N] [--network none|full | --allow HOST:PORT ...] [--forward HOST:GUEST] -- <command> [args...]
   uncontainer session open [--profile NAME] [--distro debian|alpine] [--cpus N] [--network none|full | --allow HOST:PORT ...] [--forward HOST:GUEST]
+  uncontainer session sync
   uncontainer session exec -- <command> [args...]
   uncontainer profile list --json
   uncontainer cache clean

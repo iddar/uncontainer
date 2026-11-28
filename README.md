@@ -123,7 +123,20 @@ uncontainer session list
 uncontainer session close
 ```
 
-Opening a session copies the Git worktree root, or the current directory outside Git. Opening it again reuses the running session. Commands share guest files, processes, and localhost. If your service listens on guest port 3000, the example exposes it at `http://127.0.0.1:8080` on the host. Close and reopen the session to pick up later host edits.
+Opening a session copies the Git worktree root, or the current directory outside Git. Opening it again reuses the running session. Commands share guest files, processes, and localhost. If your service listens on guest port 3000, the example exposes it at `http://127.0.0.1:8080` on the host.
+
+### Sync host edits into a running session
+
+In source builds after v0.2.0, run the following from the Git worktree after editing source on the host:
+
+```sh
+uncontainer session sync
+uncontainer session exec -- npm run build
+```
+
+Sync copies changed tracked files and new, non-ignored files into `/work`, and removes files deleted on the host since the previous snapshot. It handles regular files, executable bits and symbolic links. Git metadata, submodule contents, `node_modules`, `.venv`, ignored untracked files and guest-only outputs stay private to the session. Empty directories are outside Git's file list. A changed `package-lock.json` produces a reminder to run `npm ci`.
+
+If both sides changed a path differently, sync reports the conflicting paths before applying the update. Reconcile the changes on the host and in the guest, then retry. A directory or symlink blocking a file path also requires manual reconciliation. Wait for foreground commands to finish and pause any background process writing the source files before syncing. The guest and installed dependencies stay available after sync. Sessions opened with older binaries can pick up this command when reopened.
 
 `session list` shows the session ID, branch at startup, uptime, host process RSS, vCPU count, outbound network policy (including every allowed host and TCP port), forwarded ports, and worktree path. Use `uncontainer session list --json` for an array of sessions, or `[]` when empty. Each record includes numeric `cpus`, `uptimeSeconds` and `rssBytes`, plus separate `network.allow` (outbound host/port pairs) and `forwards` (published host/guest port pairs). Use `session close <id>` from any directory. A session can outlive its host worktree. Preview those sessions before closing them:
 

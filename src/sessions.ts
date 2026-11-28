@@ -325,6 +325,9 @@ async function worker(
   let tree: Awaited<ReturnType<typeof openWorktree>>;
   let ready: Promise<void>;
   let closing = false;
+  let syncing = false;
+  let running = 0;
+  let sync: () => Promise<string>;
   const server = createServer(async (req, res) => {
     try {
       await ready;
@@ -345,27 +348,50 @@ async function worker(
           }),
         );
       }
+      if (syncing)
+        throw new Error(
+          "A session sync is in progress; retry after it finishes.",
+        );
+      if (req.url === "/sync") {
+        if (worktreeState(root, rootId))
+          throw new Error("Session worktree is missing or replaced.");
+        if (running)
+          throw new Error(
+            "Wait for active session commands to finish before syncing.",
+          );
+        syncing = true;
+        try {
+          return res.end(await sync());
+        } finally {
+          syncing = false;
+        }
+      }
       if (req.url === "/close") {
         await shutdown();
         return res.end("OK");
       }
       if (req.url !== "/exec") throw new Error("Unknown session request");
-      const [file, ...args] = JSON.parse(await contents(req));
-      const controller = new AbortController();
-      res.once("close", () => controller.abort());
-      res.writeHead(200);
-      res.flushHeaders();
-      const stdout = output(res, "out");
-      const stderr = output(res, "err");
-      const code = await tree.run(file, args, {
-        stdout,
-        stderr,
-        signal: controller.signal,
-      });
-      stdout.end();
-      stderr.end();
-      await Promise.all([finished(stdout), finished(stderr)]);
-      res.end(JSON.stringify(["exit", code]) + "\n");
+      running++;
+      try {
+        const [file, ...args] = JSON.parse(await contents(req));
+        const controller = new AbortController();
+        res.once("close", () => controller.abort());
+        res.writeHead(200);
+        res.flushHeaders();
+        const stdout = output(res, "out");
+        const stderr = output(res, "err");
+        const code = await tree.run(file, args, {
+          stdout,
+          stderr,
+          signal: controller.signal,
+        });
+        stdout.end();
+        stderr.end();
+        await Promise.all([finished(stdout), finished(stderr)]);
+        res.end(JSON.stringify(["exit", code]) + "\n");
+      } finally {
+        running--;
+      }
     } catch (error) {
       if (res.headersSent)
         res.end(JSON.stringify(["error", errorMessage(error)]) + "\n");
@@ -397,8 +423,9 @@ async function worker(
       return;
     }
     ready = openWorktree({ caches, forwards, cpus, network, distro }).then(
-      (value) => {
+      async (value) => {
         tree = value;
+        sync = await tree.prepareSync(branch !== "—");
       },
     );
     await ready;
@@ -458,13 +485,13 @@ export async function session(
       return 0;
     }
     if (
-      !["open", "exec", "close"].includes(action) ||
-      (action === "open" && args.length) ||
+      !["open", "exec", "sync", "close"].includes(action) ||
+      ((action === "open" || action === "sync") && args.length) ||
       (action === "close" && args.length > 1) ||
       (action === "exec" && (args[0] !== "--" || !args[1]))
     ) {
       throw new Error(
-        "Usage: uncontainer session open | exec -- <command> | list | prune [--dry-run] | close [id]",
+        "Usage: uncontainer session open | exec -- <command> | sync | list | prune [--dry-run] | close [id]",
       );
     }
     const byId = action === "close" && args.length === 1;
@@ -491,12 +518,12 @@ export async function session(
       console.log(row.id + "\t" + root);
       return 0;
     }
-    const response = await call(
-      row.id,
-      action === "close" ? "/close" : "/exec",
-      args.slice(1),
-    );
+    const response = await call(row.id, "/" + action, args.slice(1));
     if (response.statusCode !== 200) throw new Error(await contents(response));
+    if (action === "sync") {
+      console.log(await contents(response));
+      return 0;
+    }
     if (action === "close") {
       await contents(response);
       return 0;
