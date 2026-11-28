@@ -31,6 +31,7 @@ the manifest come from the offline boot of the resulting image. Docker on the
 build host is used to prepare the filesystem. Users boot the published
 `.erofs` with unContainer.
 
-Each image revision has its own tag. When changing inputs, update the revision
-in the smoke manifest and the CLI's image selection together. Publish and test
-the image before publishing the CLI release that points to it.
+Each image revision has its own tag. Tagged builds record the numeric revision
+from `image-debian-docker-vN` in the manifest. After publication the registry
+lists it for the exact unKernel version tested by the build. Existing CLI users
+can select a compatible revision with `uncontainer update image debian:docker`.

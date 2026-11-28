@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+import { formatHelp, helpTopic } from "./help.js";
+import { version } from "./version.js";
 import { ensureDockerImage } from "./variant.js";
 import { openWorktree } from "./worktree.js";
 
@@ -15,26 +17,15 @@ import {
   type Distro,
 } from "./project.js";
 
-const usage = `Usage:
-  uncontainer run [--profile NAME] [--distro ${distros.join("|")}] [--yes] [--cpus N] [--memory SIZE] [--network none|full | --allow HOST:PORT ...] [--publish [HOST:]GUEST] -- <command> [args...]
-  uncontainer https enable | disable | proxy [--port PORT]
-  uncontainer run --https [NAME:]GUEST_PORT -- <command> [args...]
-  uncontainer session open [--profile NAME] [--distro ${distros.join("|")}] [--yes] [--cpus N] [--memory SIZE] [--network none|full | --allow HOST:PORT ...] [--publish [HOST:]GUEST]
-  uncontainer session exec -- <command> [args...]
-  uncontainer profile list --json
-  uncontainer cache stats [--json]
-  uncontainer cache clean
-  uncontainer session list [--json]
-  uncontainer session close [id]
-  uncontainer session prune [--dry-run]
-
-  --publish [HOST:]GUEST (alias --forward) binds a loopback TCP port.
-  Omit HOST to let the OS assign a free port.
-  --yes approves downloading the optional debian:docker image.`;
-
-async function main([action, ...tokens]: string[]) {
-  if (action === "--help" || action === "-h") {
-    console.log(usage);
+async function main(argv: string[]) {
+  const [action, ...tokens] = argv;
+  if (action === "--version" && !tokens.length) {
+    console.log("uncontainer " + version);
+    return 0;
+  }
+  const topic = helpTopic(argv);
+  if (topic !== undefined) {
+    console.log(formatHelp(topic));
     return 0;
   }
   if (action === "--session-worker" && Bun.isStandaloneExecutable) {
@@ -42,6 +33,7 @@ async function main([action, ...tokens]: string[]) {
     await runSessionWorker();
     return process.exitCode ?? 0;
   }
+  if (action === "update") return (await import("./update.js")).update(tokens);
   if (action === "https")
     return (await import("./https.js")).httpsCommand(tokens);
   if (action === "cache") {
@@ -220,7 +212,7 @@ async function main([action, ...tokens]: string[]) {
   }
   const [separator, command, ...args] = tokens;
   if (action !== "run" || separator !== "--" || !command) {
-    console.error(usage);
+    console.error(formatHelp(action === "run" ? "run" : "", process.stderr));
     return 2;
   }
   const { instance, domain } = await import("./https-routes.js");

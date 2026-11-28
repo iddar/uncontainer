@@ -34,7 +34,10 @@ try {
     JSON.stringify(
       {
         variant: "debian:docker",
-        version: "1",
+        version:
+          process.env.GITHUB_REF_NAME?.match(
+            /^image-debian-docker-v([1-9]\d*)$/,
+          )?.[1] ?? "1",
         unkernelVersion: unkernel.version,
         file,
         size: Bun.file(path).size,

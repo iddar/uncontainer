@@ -79,3 +79,7 @@ jobs:
           fi
           gh release upload "$TAG" ./* --clobber
           gh release edit "$TAG" --draft=false --latest=false
+
+  registry:
+    needs: publish
+    uses: ./.github/workflows/registry.yml

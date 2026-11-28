@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "dist/release-sources"
 LOCK = json.loads((ROOT / "release/sources.json").read_text())
 WEBKIT = LOCK["webkit"]
-SOURCE_FILES = [".agents/skills/uncontainer", ".github/workflows", "src", "tests", "probes", "benchmarks", "scripts", "release", "licenses",
+SOURCE_FILES = [".agents/skills/uncontainer", ".github/workflows", "src", "tests", "probes", "benchmarks", "scripts", "release", "registry/build.py", "registry/wrangler.jsonc", "licenses",
                 "README.md", "CHANGELOG.md", "LICENSE", "THIRD-PARTY.md", "package.json", "bun.lock",
                 "tsconfig.json", "install.sh", ".gitignore", ".prettierignore"]
 
@@ -121,7 +121,10 @@ def main():
             if source.is_dir():
                 shutil.copytree(source, sources / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
             else:
+                (sources / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, sources / name)
+        if options.release_tag:
+            (sources / "src/version.ts").write_text(f'export const version = {json.dumps(options.release_tag)};\n')
         with tarfile.open(stage / "uncontainer-source.tar.gz", "w:gz") as archive:
             archive.add(sources, arcname="uncontainer")
         for source in LOCK["archives"]:

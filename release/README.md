@@ -20,7 +20,15 @@ To publish, push a stable version tag of the form `vMAJOR.MINOR.PATCH` on the in
 
 Use **Actions → Debian Docker image → Run workflow** to build the ARM64 filesystem, boot its Docker daemon and prepare the downloadable image and source assets. See the [image notices](images/debian-docker/NOTICES.md) for the inventory and source archive layout.
 
-The CLI pins the image revision independently of its own version. Publish the matching image release (initial tag `image-debian-docker-v1`) before tagging a CLI release that depends on it. Keep the image release outside GitHub's “Latest” CLI release. Tagged CLI builds boot the public variant with both packaged binaries before publication. Changes to documentation alone require neither an image rebuild nor a version tag.
+The CLI has a default image revision and remembers updates per unKernel version. Publish the matching image release (initial tag `image-debian-docker-v1`) before tagging a CLI release that depends on it. Keep the image release outside GitHub's “Latest” CLI release. Tagged CLI builds boot the public variant with both packaged binaries before publication. Changes to documentation alone require neither an image rebuild nor a version tag.
+
+## Update registry
+
+Publishing a CLI or Docker image release triggers the registry workflow. It
+rebuilds the static catalog from public GitHub Releases and deploys it on
+Cloudflare using the existing site-production environment. To retry a deploy,
+run the Publish update registry workflow. To preview locally, authenticate
+`gh`, run `python3 registry/build.py` and inspect `registry/dist/v1/`.
 
 ## Prepare a release locally
 
