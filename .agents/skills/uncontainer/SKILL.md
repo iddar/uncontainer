@@ -1,10 +1,10 @@
 ---
 name: uncontainer
-description: Run CI checks in disposable Debian ARM64 guests and reuse a guest per Git worktree for multi-command agent tasks with uncontainer. Use when testing a checkout with uncontainer, exposing a guest service, or inspecting and closing worktree sessions.
+description: Run CI checks in disposable Linux guests and reuse a guest per Git worktree for multi-command agent tasks with uncontainer. Use when testing a checkout with uncontainer, exposing a guest service, or inspecting and closing worktree sessions.
 license: MIT
 ---
 
-# Use uncontainer
+# Use unContainer
 
 Requires the uncontainer CLI and tar on the host. Verified hosts are macOS ARM64 and Linux ARM64 with glibc. Git enables worktree detection. The host needs network access for the first Debian image download.
 

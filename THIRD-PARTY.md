@@ -1,6 +1,6 @@
 # Third-party notices
 
-The [MIT license](LICENSE) covers uncontainer's own code. Each standalone executable also carries the following software. Its authors retain their copyrights and its component licenses apply.
+The [MIT license](LICENSE) covers unContainer's own code. Each standalone executable also carries the following software. Its authors retain their copyrights and its component licenses apply.
 
 | Component in the executable                    | Version                                                   | Notices and source material                                                                                                                                                                                                                               |
 | ---------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

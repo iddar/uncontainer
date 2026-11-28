@@ -1,8 +1,14 @@
 # Release materials
 
-A release contains one executable archive per host target, shared source archives and `SHA256SUMS`. Each executable archive includes uncontainer's MIT license and the third-party notices. Keep the source files available beside both executable downloads.
+A release contains one executable archive per host target, shared source archives and `SHA256SUMS`. Each executable archive includes unContainer's MIT license and the third-party notices. Keep the source files available beside both executable downloads.
 
-## Prepare a release
+## Publish with GitHub Actions
+
+Pull requests and pushes to `main` run formatting, type checks and integration tests on macOS ARM64 and Linux ARM64. To rehearse packaging, select **Actions → CI and releases → Run workflow**. The run builds both executables, collects the corresponding sources, verifies checksums, and boots each packaged binary on its target host. The downloadable `release-assets` workflow artifact is retained for three days.
+
+To publish, push a stable version tag of the form `vMAJOR.MINOR.PATCH` on the intended commit. After the same checks pass, the workflow uploads the verified files to a draft and publishes them together on [GitHub Releases](https://github.com/iddar/uncontainer/releases). If an upload fails, rerun the failed jobs to resume the draft. Published releases are left intact.
+
+## Prepare a release locally
 
 With Python 3.11+, Git, curl and the Bun revision in [sources.json](sources.json), run this from the source repository:
 

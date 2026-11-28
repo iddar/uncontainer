@@ -1,21 +1,37 @@
-# uncontainer
+# unContainer
 
-Run commands against a disposable copy of your project in Debian ARM64. Use a fresh Linux environment for a CI check, or keep one session per Git worktree so an agent can build, start services, and run tests against the same files. Bun runs the Linux kernel in WebAssembly through [unkernel](https://github.com/pithings/unkernel).
+Run a CI check in a fresh Linux environment, or keep a session per Git worktree so a coding agent can build, start services, and run tests against the same files. unContainer runs the Linux kernel in WebAssembly through [unkernel](https://github.com/pithings/unkernel).
 
-## Build and install
+## Install from GitHub Releases
 
-The standalone executable includes Bun, the CLI, the unkernel SDK, and the Wasm kernel. Building from source requires Bun 1.4.4 or later. The verified host targets are macOS ARM64 and Linux ARM64 with glibc.
+Choose the archive for your host from [GitHub Releases](https://github.com/iddar/uncontainer/releases). Each standalone executable includes Bun, the CLI, the unkernel SDK, and the Wasm kernel.
 
-If you have a release archive, verify it against the accompanying `SHA256SUMS`, extract it, and copy the `uncontainer` executable to a directory on your PATH. For example, on Apple silicon:
+| Host                   | Archive                           |
+| ---------------------- | --------------------------------- |
+| macOS on Apple silicon | `uncontainer-darwin-arm64.tar.gz` |
+| Linux ARM64 with glibc | `uncontainer-linux-arm64.tar.gz`  |
+
+Download the archive and `SHA256SUMS` from the same release. In the download directory, run the following with `target=darwin-arm64` or `target=linux-arm64`:
 
 ```sh
-grep '  uncontainer-darwin-arm64\.tar\.gz$' SHA256SUMS | shasum -a 256 -c -
-tar -xzf uncontainer-darwin-arm64.tar.gz
-mkdir -p "$HOME/.local/bin"
-install -m 755 uncontainer-darwin-arm64/uncontainer "$HOME/.local/bin/uncontainer"
+(
+  set -eu
+  target=darwin-arm64
+  archive="uncontainer-$target.tar.gz"
+  awk -v file="$archive" '$2 == file' SHA256SUMS | shasum -a 256 -c -
+  tar -xzf "$archive"
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 "uncontainer-$target/uncontainer" "$HOME/.local/bin/uncontainer"
+)
+export PATH="$HOME/.local/bin:$PATH"
+uncontainer --help
 ```
 
-To build from the repository instead, choose the target where you will **run** the CLI:
+The current guest image is Debian ARM64. The host downloads it on first use and caches it for later runs. The host needs `tar` and the guest starts with outbound networking disabled. Install Git on the host for worktree and branch detection.
+
+## Build from source
+
+With Bun 1.4.4 or later installed, choose the target where you will run the CLI:
 
 ```sh
 bun install --frozen-lockfile
@@ -36,14 +52,14 @@ export PATH="$HOME/.local/bin:$PATH"
 uncontainer --help
 ```
 
-The host needs `tar`. Install Git for worktree and branch detection. The first run downloads the Debian image into the host's unkernel cache. The guest starts with outbound networking disabled. Source and binary builds can cache separate copies of the same image.
+Source and binary builds can cache separate copies of the guest image.
 
 ## Run a one-off check
 
 From the project directory you want to test:
 
 ```sh
-uncontainer run -- sh -ec 'pwd; uname -m; getconf GNU_LIBC_VERSION'
+uncontainer run -- sh -ec 'pwd; uname -m; cat /etc/os-release'
 ```
 
 The command starts in `/work` with a copy of the current directory, including uncommitted, untracked, and ignored files. Large directories such as `node_modules` count toward startup time and memory. Standard output, standard error, and the exit code are passed back to the caller. When the command finishes, its guest files are discarded.
@@ -71,7 +87,7 @@ Pruning closes sessions whose original worktree disappeared or whose path now po
 
 ## Install the agent skill
 
-Install the CLI using the instructions above. From the uncontainer source checkout, copy the [skill](.agents/skills/uncontainer/SKILL.md) into the project where your agent will work. For Codex:
+Install the CLI using the instructions above. From the unpacked release directory or the unContainer source checkout, copy the [skill](.agents/skills/uncontainer/SKILL.md) into the project where your agent will work. For Codex:
 
 ```sh
 project=/absolute/path/to/your-project
@@ -81,7 +97,7 @@ cp -R .agents/skills/uncontainer "$project/.agents/skills/"
 
 For Claude Code, use `$project/.claude/skills/` as the destination instead. Commit the skill in the target project to make it available in new worktrees. [Claude Code skill locations](https://code.claude.com/docs/en/skills)
 
-Start an agent in that project with `uncontainer` on its PATH. Try asking it to verify the current checkout in Debian ARM64, then build an artifact and verify it in a separate command. Persistent sessions require the agent's host sandbox to allow writes to the session registry and listening on a local Unix socket. A read-only sandbox can pass a one-off check with a cached guest image and still block session creation.
+Start an agent in that project with `uncontainer` on its PATH. Try asking it to verify the current checkout in Linux, then build an artifact and verify it in a separate command. Persistent sessions require the agent's host sandbox to allow writes to the session registry and listening on a local Unix socket. A read-only sandbox can pass a one-off check with a cached guest image and still block session creation.
 
 ## Development
 
@@ -101,4 +117,4 @@ Integration tests boot real guests and can download the Debian image on their fi
 
 ## License
 
-uncontainer's own code is available under the [MIT License](LICENSE). Standalone binaries include Bun and unkernel. See the [third-party notices](THIRD-PARTY.md) for their licenses and the [release instructions](release/README.md) for corresponding sources and relinking.
+unContainer's own code is available under the [MIT License](LICENSE). Standalone binaries include Bun and unkernel. See the [third-party notices](THIRD-PARTY.md) for their licenses and the [release instructions](release/README.md) for corresponding sources and relinking.
