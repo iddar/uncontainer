@@ -6,7 +6,7 @@ license: MIT
 
 # Use unContainer
 
-Requires the uncontainer CLI and tar on the host. Verified hosts are macOS ARM64 and Linux ARM64 with glibc. Git enables worktree detection. The host needs network access for the first Debian image download.
+Requires the uncontainer CLI and tar on the host. Verified hosts are macOS ARM64 and Linux ARM64 with glibc. Git enables worktree detection. The host needs network access to download each guest image on first use.
 
 ## Check the current code
 
@@ -16,7 +16,17 @@ Run from the directory whose contents the check needs. For example, to exercise 
 uncontainer run -- sh ./tests/run.sh
 ```
 
-Substitute the project's actual command. Each run copies the current directory into `/work`, including ignored and untracked files. It returns the guest command's output and exit status, then discards guest changes. Edit source on the host and run again to test a fresh snapshot. Choose noninteractive commands. The guest has outbound networking disabled, so check that dependencies and Linux ARM64 tools are available before relying on them.
+Substitute the project's actual command. Each run copies the current directory into `/work`, including ignored and untracked files. It returns the guest command's output and exit status, then discards guest changes. Edit source on the host and run again to test a fresh snapshot. Choose noninteractive commands. New guests start with outbound networking disabled, so check that dependencies and Linux ARM64 tools are available before relying on them.
+
+If a task needs outbound access and the CLI help lists `--allow`, pass one rule per required host and TCP port when booting the guest. Use `--network full` for tasks that call for unrestricted outbound access.
+
+When available, use `uncontainer profile list --json` to discover distro, CPU and outbound network settings before opening a session. If the project defines `uncontainer.json` and the CLI supports `--profile`, select a named CPU and network configuration with `run --profile NAME` or `session open --profile NAME`. Use `session list --json` to see the profile and effective settings of a running session.
+
+When a profile lists `caches`, successful foreground commands save those named guest cache directories for other worktrees of the same project and distro. For uv, use online and offline profiles with `"caches": ["uv"]`. Run `uv sync --locked --offline` in the second guest after the first completes its online sync. Each guest has its own virtual environment.
+
+When the CLI supports `--distro`, select Alpine for musl workloads with `--distro alpine` on `run` or `session open`. Debian is the default.
+
+For parallel builds, check `uncontainer --help` for `--cpus N`. When available, pass it to `run` or `session open` at boot, for example `uncontainer run --cpus 4 -- make -j4`. A new guest defaults to one vCPU.
 
 ## Reuse state across commands
 
@@ -37,6 +47,8 @@ For a service, request the port when opening the session, for example `uncontain
 
 ## Release resources
 
-Use `session list` to inspect worktree paths, branches, uptime, host RSS and published ports. Close a session you created with `uncontainer session close <id>` when its work is done, even if its worktree has been deleted. If the user wants the session kept alive, report its ID and published ports. Coordinate before closing a session shared with another agent.
+Use `session list` to inspect worktree paths, branches, uptime, host RSS and published ports. When the CLI advertises `session list --json`, use it to inspect `cpus`, `network.mode` and `network.allow` programmatically. Close a session you created with `uncontainer session close <id>` when its work is done, even if its worktree has been deleted. If the user wants the session kept alive, report its ID and published ports. Coordinate before closing a session shared with another agent.
+
+To reclaim saved package downloads, run `uncontainer cache clean` from a worktree of the project. This clears all of its named caches across profiles and distros. Ordinary session closure keeps those downloads for the next agent.
 
 For cleanup across worktrees, preview with `uncontainer session prune --dry-run`. Running `uncontainer session prune` closes every listed candidate whose worktree is still missing or replaced. Use `close <id>` for a single session.

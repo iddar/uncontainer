@@ -1,10 +1,10 @@
+import { describeNetwork } from "./network.js";
 import { Database } from "bun:sqlite";
 import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
   mkdirSync,
-  realpathSync,
   statSync,
   unlinkSync,
 } from "node:fs";
@@ -19,12 +19,19 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { finished } from "node:stream/promises";
 import { Writable } from "node:stream";
-import { openWorktree, type Forward } from "./worktree.js";
+import { openWorktree, type Forward, type BootOptions } from "./worktree.js";
+
+import { currentRoot, defaultDistro, type Distro } from "./project.js";
 
 type SessionRow = { id: string; root: string };
 type Status = {
   branch?: string;
   rootId?: string | null;
+  profile?: string;
+  caches?: string[];
+  distro?: Distro;
+  cpus?: number;
+  network?: BootOptions["network"];
   uptime?: number;
   rss?: number;
   forwards: Forward[];
@@ -59,13 +66,6 @@ function registry() {
     "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, root TEXT UNIQUE NOT NULL)",
   );
   return db;
-}
-
-function currentRoot() {
-  const git = spawnSync("git", ["rev-parse", "--show-toplevel"], {
-    encoding: "utf8",
-  });
-  return realpathSync(git.status === 0 ? git.stdout.trimEnd() : process.cwd());
 }
 
 function snapshotBranch(root: string) {
@@ -105,31 +105,61 @@ function worktreeState(root: string, originalId?: string | null) {
   }
 }
 
-async function listSessions(db: Database) {
-  const rows = [
-    ["ID", "BRANCH", "UPTIME", "RSS", "PORTS (HOST→GUEST)", "WORKTREE"],
-  ];
-  for (const session of db
+async function listSessions(db: Database, json: boolean) {
+  const sessions = [];
+  for (const row of db
     .query<SessionRow, []>("SELECT * FROM sessions ORDER BY root")
     .all()) {
-    const status = await live(db, session);
+    const status = await live(db, row);
     if (!status) continue;
-    const ports = status.forwards.map((p) => `${p.host}→${p.guest}`).join(", ");
-    const rss =
-      status.rss !== undefined && Number.isFinite(status.rss)
-        ? `${Math.round(status.rss / 2 ** 20)} MiB`
-        : "—";
-    const state = worktreeState(session.root, status.rootId);
+    // Workers predating configurable CPU and network always used one offline vCPU.
+    sessions.push({
+      id: row.id,
+      branch: status.branch === "—" ? null : (status.branch ?? null),
+      worktree: row.root,
+      worktreeState: worktreeState(row.root, status.rootId) ?? "present",
+      distro: status.distro ?? defaultDistro,
+      ...(status.caches?.length && { caches: status.caches }),
+      profile: status.profile ?? null,
+      cpus: status.cpus ?? 1,
+      network: describeNetwork(status.network ?? "none"),
+      uptimeSeconds: status.uptime ?? null,
+      rssBytes: status.rss ?? null,
+      forwards: status.forwards,
+    });
+  }
+  if (json) {
+    console.log(JSON.stringify(sessions, null, 2));
+    return;
+  }
+  if (!sessions.length) return;
+  const rows = [
+    [
+      "ID",
+      "BRANCH",
+      "UPTIME",
+      "RSS",
+      "vCPU",
+      "NETWORK",
+      "PORTS (HOST→GUEST)",
+      "WORKTREE",
+    ],
+  ];
+  for (const s of sessions) {
+    const rules = s.network.allow.map((p) => `${p.host}:${p.port}`).join(", ");
     rows.push([
-      session.id,
-      status.branch ?? "—",
-      duration(status.uptime),
-      rss,
-      ports || "—",
-      state ? `${session.root} [${state}]` : session.root,
+      s.id,
+      s.branch ?? "—",
+      duration(s.uptimeSeconds ?? undefined),
+      s.rssBytes === null ? "—" : `${Math.round(s.rssBytes / 2 ** 20)} MiB`,
+      String(s.cpus),
+      rules ? `allow ${rules}` : s.network.mode,
+      s.forwards.map((p) => `${p.host}→${p.guest}`).join(", ") || "—",
+      s.worktreeState === "present"
+        ? s.worktree
+        : `${s.worktree} [${s.worktreeState}]`,
     ]);
   }
-  if (rows.length === 1) return;
   const widths = rows[0].map((_, i) =>
     rows.reduce((width, row) => Math.max(width, row[i].length), 0),
   );
@@ -148,7 +178,7 @@ async function pruneSessions(db: Database, dryRun: boolean) {
   for (const row of db
     .query<SessionRow, []>("SELECT * FROM sessions ORDER BY root")
     .all()) {
-    const status = await live(db, row, [], !dryRun);
+    const status = await live(db, row, {}, !dryRun);
     if (!status) continue;
     const state = worktreeState(row.root, status.rootId);
     if (state !== "worktree removed" && state !== "path replaced") continue;
@@ -196,7 +226,7 @@ function forget(db: Database, id: string) {
 async function live(
   db: Database,
   row: SessionRow | null,
-  requested: Forward[] = [],
+  requested: BootOptions = {},
   cleanStale = true,
 ) {
   if (!row) return false;
@@ -206,7 +236,37 @@ async function live(
     if (response.statusCode !== 200) throw new Error(message);
     const active: Status = JSON.parse(message);
     if (
-      requested.some(
+      requested.distro !== undefined &&
+      requested.distro !== (active.distro ?? defaultDistro)
+    )
+      throw new Error(
+        "This session is already open with a different distro. Close and reopen it to change --distro.",
+      );
+    if (
+      requested.caches &&
+      JSON.stringify(requested.caches) !== JSON.stringify(active.caches ?? [])
+    )
+      throw new Error("Close and reopen the session to change project caches.");
+    if (requested.profile !== undefined && requested.profile !== active.profile)
+      throw new Error(
+        "This session is already open with a different profile. Close and reopen it to change profiles.",
+      );
+    if (
+      requested.network !== undefined &&
+      JSON.stringify(requested.network) !==
+        JSON.stringify(active.network ?? "none")
+    ) {
+      throw new Error(
+        "This session is already open with a different network policy. Close and reopen it to change outbound access.",
+      );
+    }
+    if (requested.cpus !== undefined && requested.cpus !== (active.cpus ?? 1)) {
+      throw new Error(
+        `This session has ${active.cpus ?? 1} vCPU(s). Close and reopen it to change --cpus.`,
+      );
+    }
+    if (
+      requested.forwards?.some(
         (port) =>
           !active.forwards.some(
             (p) => p.host === port.host && p.guest === port.guest,
@@ -236,7 +296,17 @@ function output(response: ServerResponse, channel: "out" | "err") {
   });
 }
 
-async function worker(root: string, forwards: Forward[]) {
+async function worker(
+  root: string,
+  {
+    caches = [],
+    forwards = [],
+    cpus = 1,
+    network = "none",
+    distro = defaultDistro,
+    profile,
+  }: BootOptions,
+) {
   const db = registry();
   const id = randomUUID();
   const branch = snapshotBranch(root);
@@ -256,6 +326,11 @@ async function worker(root: string, forwards: Forward[]) {
             uptime: process.uptime(),
             rss: process.memoryUsage.rss(),
             forwards,
+            caches,
+            profile,
+            distro,
+            cpus,
+            network,
           }),
         );
       }
@@ -310,9 +385,11 @@ async function worker(root: string, forwards: Forward[]) {
       console.log("EXISTS");
       return;
     }
-    ready = openWorktree({ forwards }).then((value) => {
-      tree = value;
-    });
+    ready = openWorktree({ caches, forwards, cpus, network, distro }).then(
+      (value) => {
+        tree = value;
+      },
+    );
     await ready;
     for (const sig of ["SIGTERM", "SIGINT"])
       process.once(sig, () => void shutdown());
@@ -323,13 +400,13 @@ async function worker(root: string, forwards: Forward[]) {
   }
 }
 
-async function start(root: string, forwards: Forward[]) {
+async function start(root: string, options: BootOptions) {
   const child = spawn(
     process.execPath,
     [
       Bun.isStandaloneExecutable ? "--session-worker" : import.meta.path,
       root,
-      JSON.stringify(forwards),
+      JSON.stringify(options),
     ],
     {
       cwd: root,
@@ -352,7 +429,7 @@ async function start(root: string, forwards: Forward[]) {
 export async function session(
   action: string,
   args: string[],
-  forwards: Forward[] = [],
+  options: BootOptions = {},
 ) {
   const db = registry();
   try {
@@ -363,8 +440,10 @@ export async function session(
       await pruneSessions(db, args.length === 1);
       return 0;
     }
-    if (action === "list" && !args.length) {
-      await listSessions(db);
+    if (action === "list") {
+      if (args.length && !(args.length === 1 && args[0] === "--json"))
+        throw new Error("Usage: uncontainer session list [--json]");
+      await listSessions(db, args[0] === "--json");
       return 0;
     }
     if (
@@ -390,11 +469,11 @@ export async function session(
             )
             .get(root);
     let row = find();
-    if (!row || !(await live(db, row, forwards))) {
+    if (!row || !(await live(db, row, options))) {
       if (action !== "open") throw new Error("No active session found");
-      await start(root, forwards);
+      await start(root, options);
       row = find();
-      if (!row || !(await live(db, row, forwards)))
+      if (!row || !(await live(db, row, options)))
         throw new Error("Session ended during startup");
     }
     if (action === "open") {
@@ -436,8 +515,8 @@ export async function session(
 
 export async function runSessionWorker() {
   try {
-    const [root, forwards] = process.argv.slice(-2);
-    await worker(root, JSON.parse(forwards));
+    const [root, options] = process.argv.slice(-2);
+    await worker(root, JSON.parse(options));
   } catch (error) {
     console.log(errorMessage(error));
     process.exitCode = 1;

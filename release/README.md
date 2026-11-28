@@ -2,6 +2,14 @@
 
 A release contains one executable archive per host target, shared source archives and `SHA256SUMS`. Each executable archive includes unContainer's MIT license and the third-party notices. Keep the source files available beside both executable downloads.
 
+## Versioning and changelog
+
+Release tags are chosen explicitly. README edits, refactors and CI maintenance can land on `main` through the usual checks. Group changes that affect users under `Unreleased` in the [changelog](../CHANGELOG.md). Use the relevant headings from [Keep a Changelog](https://keepachangelog.com/en/1.1.0/): Added, Changed, Deprecated, Removed, Fixed and Security. Describe the effect on users in one bullet per change.
+
+During 0.x, use a patch for compatible fixes and a minor for new features or breaking changes. Call out breaking changes and migration steps. From 1.0 onward, follow [Semantic Versioning](https://semver.org/) for the public CLI.
+
+When preparing a release, move its bullets into a section named `## X.Y.Z - YYYY-MM-DD`, leaving `## Unreleased` at the top. Commit the notes with the changes being shipped. Preview them with `python3 scripts/release-notes.py vX.Y.Z`. Tag that commit when ready. CI requires a matching entry and uses its text for the GitHub release.
+
 ## Publish with GitHub Actions
 
 Pull requests and pushes to `main` run formatting, type checks and integration tests on macOS ARM64 and Linux ARM64. To rehearse packaging, select **Actions → CI and releases → Run workflow**. The run builds both executables, collects the corresponding sources, verifies checksums, and boots each packaged binary on its target host. The downloadable `release-assets` workflow artifact is retained for three days.

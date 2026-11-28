@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 const entrypoint = join(import.meta.dir, "../src/cli.ts");
@@ -21,6 +21,11 @@ function cli(cwd: string, ...args: string[]) {
 test("run forwards output and exit status and preserves the checkout", async () => {
   const root = await mkdtemp(join(tmpdir(), "uncontainer-ci-"));
   try {
+    expect(cli(root, "run", "--", "nproc").stdout).toBe("1\n");
+    expect(cli(root, "run", "--cpus", "4", "--", "nproc").stdout).toBe("4\n");
+    for (const value of ["0", "-1", "1.5", "17", "abc"]) {
+      expect(cli(root, "run", "--cpus", value, "--", "nproc").code).toBe(2);
+    }
     await writeFile(join(root, "message.txt"), "original");
     expect(
       cli(
@@ -46,9 +51,57 @@ test("session state survives between commands and can be closed by ID after work
   const root = await mkdtemp(join(tmpdir(), "uncontainer-agent-"));
   let id = "";
   try {
-    const opened = cli(root, "session", "open");
+    expect(cli(root, "session", "open", "--allow", "bad:0").code).toBe(2);
+    expect(
+      cli(
+        root,
+        "session",
+        "open",
+        "--network",
+        "full",
+        "--allow",
+        "example.com:443",
+      ).code,
+    ).toBe(2);
+    const opened = cli(
+      root,
+      "session",
+      "open",
+      "--cpus",
+      "2",
+      "--allow",
+      "192.0.2.1:443",
+    );
     expect(opened.code).toBe(0);
     id = opened.stdout.split("\t")[0];
+    const listing = () =>
+      JSON.parse(cli(tmpdir(), "session", "list", "--json").stdout) as Array<{
+        id: string;
+        worktreeState: string;
+      }>;
+    expect(listing().find((s) => s.id === id)).toMatchObject({
+      cpus: 2,
+      network: { mode: "allow", allow: [{ host: "192.0.2.1", port: 443 }] },
+      worktreeState: "present",
+      forwards: [],
+      uptimeSeconds: expect.any(Number),
+      rssBytes: expect.any(Number),
+    });
+    expect(
+      cli(tmpdir(), "session", "list")
+        .stdout.split("\n")
+        .find((line) => line.startsWith(id)),
+    ).toContain("allow 192.0.2.1:443");
+    expect(cli(root, "session", "open", "--cpus", "2").stdout).toBe(
+      opened.stdout,
+    );
+    expect(
+      cli(root, "session", "open", "--allow", "192.0.2.1:443").stdout,
+    ).toBe(opened.stdout);
+    expect(cli(root, "session", "open", "--network", "full").code).toBe(1);
+    expect(cli(root, "session", "open", "--network", "none").code).toBe(1);
+    expect(cli(root, "session", "open", "--cpus", "1").code).toBe(1);
+    expect(cli(root, "session", "exec", "--", "nproc").stdout).toBe("2\n");
     expect(cli(root, "session", "open").stdout).toBe(opened.stdout);
     expect(
       cli(root, "session", "exec", "--", "sh", "-c", "echo ready > marker")
@@ -58,6 +111,9 @@ test("session state survives between commands and can be closed by ID after work
       "ready\n",
     );
     await rm(root, { recursive: true });
+    expect(listing().find((s) => s.id === id)?.worktreeState).toBe(
+      "worktree removed",
+    );
     expect(cli(tmpdir(), "session", "prune", "--dry-run").stdout).toContain(id);
     expect(cli(tmpdir(), "session", "list").stdout).toContain(id);
     expect(cli(tmpdir(), "session", "close", id).code).toBe(0);
@@ -66,5 +122,258 @@ test("session state survives between commands and can be closed by ID after work
   } finally {
     if (id) cli(tmpdir(), "session", "close", id);
     await rm(root, { recursive: true, force: true });
+  }
+}, 130_000);
+
+test("profiles resolve from the worktree root and sessions retain their effective settings", async () => {
+  const root = await mkdtemp(join(tmpdir(), "uncontainer-profile-"));
+  const app = join(root, "app");
+  const config = join(root, "uncontainer.json");
+  let id = "";
+  try {
+    expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(
+      0,
+    );
+    await mkdir(app);
+    await writeFile(
+      config,
+      JSON.stringify({
+        profiles: {
+          deps: { distro: "alpine", cpus: 2, allow: ["192.0.2.1:443"] },
+          other: { network: "full" },
+          invalid: { network: "full", allow: [] },
+        },
+      }),
+    );
+    expect(
+      cli(app, "run", "--profile", "missing", "--", "nproc").stderr,
+    ).toContain("Unknown profile");
+    expect(
+      cli(app, "run", "--profile", "invalid", "--", "nproc").code,
+    ).not.toBe(0);
+    expect(cli(app, "run", "--profile", "deps", "--", "nproc").stdout).toBe(
+      "2\n",
+    );
+    expect(
+      cli(app, "run", "--cpus", "1", "--profile", "deps", "--", "nproc").stdout,
+    ).toBe("1\n");
+    const inspect = [
+      "--",
+      "sh",
+      "-ec",
+      '. /etc/os-release; echo "$ID"; cat marker',
+    ];
+    await writeFile(join(app, "marker"), "ready");
+    expect(cli(app, "run", "--profile", "deps", ...inspect).stdout).toBe(
+      "alpine\nready",
+    );
+    expect(
+      cli(app, "run", "--profile", "deps", "--distro", "debian", ...inspect)
+        .stdout,
+    ).toBe("debian\nready");
+    expect(cli(app, "run", ...inspect).stdout).toBe("debian\nready");
+    expect(cli(app, "run", "--distro", "bogus", ...inspect).code).toBe(2);
+    const opened = cli(app, "session", "open", "--profile", "deps");
+    expect(opened.code).toBe(0);
+    id = opened.stdout.split("\t")[0];
+    expect(cli(app, "session", "open", "--profile", "deps").stdout).toBe(
+      opened.stdout,
+    );
+    expect(cli(app, "session", "open", "--profile", "other").code).not.toBe(0);
+    await writeFile(
+      config,
+      JSON.stringify({ profiles: { deps: { cpus: 1, network: "full" } } }),
+    );
+    expect(cli(app, "session", "open", "--profile", "deps").code).not.toBe(0);
+    expect(cli(app, "session", "open", "--distro", "debian").stderr).toContain(
+      "different distro",
+    );
+    expect(
+      cli(
+        app,
+        "session",
+        "exec",
+        "--",
+        "sh",
+        "-ec",
+        '. /etc/os-release; echo "$ID"; cat app/marker',
+      ).stdout,
+    ).toBe("alpine\nready");
+    await writeFile(config, "{broken");
+    expect(cli(app, "session", "open").stdout).toBe(opened.stdout);
+    expect(cli(app, "session", "exec", "--", "nproc").stdout).toBe("2\n");
+    const sessions = JSON.parse(
+      cli(app, "session", "list", "--json").stdout,
+    ) as { id: string }[];
+    expect(sessions.find((s) => s.id === id)).toMatchObject({
+      profile: "deps",
+      distro: "alpine",
+      cpus: 2,
+      network: { mode: "allow", allow: [{ host: "192.0.2.1", port: 443 }] },
+    });
+    expect(cli(app, "run", "--", "nproc").stdout).toBe("1\n");
+  } finally {
+    if (id) cli(tmpdir(), "session", "close", id);
+    await rm(root, { recursive: true, force: true });
+  }
+}, 130_000);
+
+test("profile discovery from a nested directory reports validated boot settings", async () => {
+  const root = await mkdtemp(join(tmpdir(), "uncontainer-discovery-"));
+  try {
+    expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(
+      0,
+    );
+    const subdir = join(root, "app");
+    await mkdir(subdir);
+    const list = () => cli(subdir, "profile", "list", "--json");
+    expect(list()).toEqual({ code: 0, stdout: "[]\n", stderr: "" });
+    const path = join(root, "uncontainer.json");
+    await writeFile(
+      path,
+      JSON.stringify({
+        profiles: {
+          minimal: {},
+          full: { distro: "alpine", cpus: 3, network: "full" },
+          allow: { allow: ["Wheel.Example:0443", "wheel.example:443"] },
+        },
+      }),
+    );
+    const result = list();
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual([
+      {
+        name: "allow",
+        distro: "debian",
+        cpus: 1,
+        network: {
+          mode: "allow",
+          allow: [{ host: "wheel.example", port: 443 }],
+        },
+      },
+      {
+        distro: "alpine",
+        name: "full",
+        cpus: 3,
+        network: { mode: "full", allow: [] },
+      },
+      {
+        distro: "debian",
+        name: "minimal",
+        cpus: 1,
+        network: { mode: "none", allow: [] },
+      },
+    ]);
+    await writeFile(path, '{"profiles":{"bad":{"cpus":0}}}');
+    expect(list()).toMatchObject({
+      code: 1,
+      stdout: "",
+      stderr: expect.stringContaining('Profile "bad"'),
+    });
+    await writeFile(path, '{"profiles":{"bad":{"distro":"unknown"}}}');
+    expect(list().stderr).toContain("distro must be");
+    await writeFile(path, "{broken");
+    expect(list().code).toBe(1);
+    await writeFile(path, '{"profiles":{}}');
+    expect(list().stdout).toBe("[]\n");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("only opted-in worktrees of the same repo and distro reuse a named cache", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "uncontainer-cache-"));
+  const first = join(dir, "first");
+  const second = join(dir, "second");
+  const config = JSON.stringify({
+    profiles: { deps: { caches: ["tool"] }, bad: { caches: ["../outside"] } },
+  });
+  const env = {
+    ...process.env,
+    XDG_CACHE_HOME: join(dir, "cache"),
+    UNKERNEL_CACHE_DIR:
+      process.env.UNKERNEL_CACHE_DIR ||
+      join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "unkernel"),
+  };
+  function run(cwd: string, ...args: string[]) {
+    return Bun.spawnSync([process.execPath, entrypoint, ...args], {
+      cwd,
+      env,
+      timeout: 120_000,
+    }).exitCode;
+  }
+  function git(...args: string[]) {
+    expect(Bun.spawnSync(["git", ...args], { cwd: first }).exitCode).toBe(0);
+  }
+  const deps = ["run", "--profile", "deps", "--", "sh", "-ec"];
+  try {
+    await mkdir(first);
+    git("init", "-q");
+    await writeFile(join(first, "uncontainer.json"), config);
+    git("add", "uncontainer.json");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.org",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-qm",
+      "Fixture",
+    );
+    git("worktree", "add", "--detach", second, "HEAD");
+    expect(run(first, "run", "--profile", "bad", "--", "true")).toBe(1);
+    expect(
+      run(first, ...deps, "echo good > ~/.cache/tool/item; touch private"),
+    ).toBe(0);
+    expect(run(first, ...deps, "echo bad > ~/.cache/tool/item; exit 9")).toBe(
+      9,
+    );
+    expect(
+      run(
+        second,
+        ...deps,
+        'test "$(cat ~/.cache/tool/item)" = good && test ! -e private',
+      ),
+    ).toBe(0);
+    expect(
+      run(
+        second,
+        "run",
+        "--",
+        "test",
+        "!",
+        "-e",
+        "/home/user/.cache/tool/item",
+      ),
+    ).toBe(0);
+    expect(
+      run(
+        second,
+        "run",
+        "--distro",
+        "alpine",
+        ...deps.slice(1),
+        "test ! -e ~/.cache/tool/item",
+      ),
+    ).toBe(0);
+    const other = join(dir, "other");
+    await mkdir(other);
+    await writeFile(join(other, "uncontainer.json"), config);
+    expect(
+      run(
+        other,
+        ...deps,
+        "test ! -e ~/.cache/tool/item; touch ~/.cache/tool/other",
+      ),
+    ).toBe(0);
+    expect(run(second, "cache", "clean")).toBe(0);
+    expect(run(first, ...deps, "test ! -e ~/.cache/tool/item")).toBe(0);
+    expect(run(other, ...deps, "test -f ~/.cache/tool/other")).toBe(0);
+    expect(run(other, "cache", "clean")).toBe(0);
+    expect(run(other, "cache", "clean")).toBe(0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 }, 130_000);

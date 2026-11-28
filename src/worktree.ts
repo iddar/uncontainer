@@ -5,7 +5,21 @@ import { pipeline } from "node:stream/promises";
 import { Writable } from "node:stream";
 import { createKernel, fetchDistro, type Subprocess } from "unkernel/node";
 
+import { guestNetwork, type NetworkPolicy } from "./network.js";
+
+import { defaultDistro, type Distro } from "./project.js";
+
+import { projectCaches } from "./cache.js";
+
 export type Forward = { host: number; guest: number };
+export type BootOptions = {
+  profile?: string;
+  caches?: string[];
+  distro?: Distro;
+  forwards?: Forward[];
+  cpus?: number;
+  network?: NetworkPolicy;
+};
 type Kernel = Awaited<ReturnType<typeof createKernel>>;
 type RunOptions = {
   stdout?: Writable;
@@ -28,7 +42,7 @@ async function relay(
   throw new Error("Lost the connection to the guest process");
 }
 
-async function copyWorkspace(vm: Kernel) {
+async function copyWorkspace(vm: Kernel, distro: Distro) {
   const dir = await vm.exec(
     "install",
     ["-d", "-o", "user", "-g", "user", "/work"],
@@ -39,7 +53,9 @@ async function copyWorkspace(vm: Kernel) {
 
   const unpack = await vm.spawn(
     "tar",
-    ["--warning=no-unknown-keyword", "-xf", "-"],
+    distro === "debian"
+      ? ["--warning=no-unknown-keyword", "-xf", "-"]
+      : ["-xf", "-"],
     { cwd: "/work", pty: false },
   );
   const archive = Bun.spawn(["tar", "-cf", "-", "."], {
@@ -76,9 +92,10 @@ async function bridge(vm: Kernel, socket: Socket, port: number) {
   }
 }
 
-async function bootDebian() {
+async function bootGuest(image: Distro, cpus: number, policy: NetworkPolicy) {
+  const net = await guestNetwork(policy);
   if (!Bun.isStandaloneExecutable) {
-    return createKernel({ distro: await fetchDistro("debian") });
+    return createKernel({ net, cpus, distro: await fetchDistro(image) });
   }
   const kernel = Bun.embeddedFiles.find(
     (file) => "name" in file && file.name === "unkernel.wasm",
@@ -88,14 +105,18 @@ async function bootDebian() {
   const releaseUrl =
     process.env.UNKERNEL_RELEASE_URL ??
     `https://github.com/pithings/unkernel/releases/download/v${unkernelPackage.version}/`;
-  const distro = await fetchDistro("debian", { releaseUrl });
-  return createKernel({ distro, kernel: await kernel.bytes() });
+  const distro = await fetchDistro(image, { releaseUrl });
+  return createKernel({ net, cpus, distro, kernel: await kernel.bytes() });
 }
 
 export async function openWorktree({
+  caches = [],
   forwards = [],
-}: { forwards?: Forward[] } = {}) {
-  const vm = await bootDebian();
+  cpus = 1,
+  distro = defaultDistro,
+  network = "none",
+}: BootOptions = {}) {
+  const vm = await bootGuest(distro, cpus, network);
   const servers: Server[] = [];
   const sockets = new Set<Socket>();
   async function close() {
@@ -106,7 +127,9 @@ export async function openWorktree({
     await Promise.all([...stopped, vm.stop()]);
   }
   try {
-    await copyWorkspace(vm);
+    if (vm.stats().cpus !== cpus)
+      throw new Error(`Guest could not boot with ${cpus} vCPUs`);
+    await copyWorkspace(vm, distro);
     for (const { host, guest } of forwards) {
       const server = createServer({ allowHalfOpen: true }, (socket) => {
         sockets.add(socket);
@@ -118,26 +141,32 @@ export async function openWorktree({
       await once(server, "listening");
       servers.push(server);
     }
+    const cached = caches.length
+      ? projectCaches(vm, distro, caches)
+      : undefined;
+    async function run(
+      command: string,
+      args: string[] = [],
+      { stdout, stderr, signal }: RunOptions = {},
+    ) {
+      const child = await vm.spawn(command, args, {
+        cwd: "/work",
+        pty: false,
+      });
+      await child.stdin.close();
+      const cancel = () => child.kill("SIGKILL");
+      signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        if (signal?.aborted) cancel();
+        return await relay(child, stdout, stderr);
+      } finally {
+        signal?.removeEventListener("abort", cancel);
+      }
+    }
     return {
-      async run(
-        command: string,
-        args: string[] = [],
-        { stdout, stderr, signal }: RunOptions = {},
-      ) {
-        const child = await vm.spawn(command, args, {
-          cwd: "/work",
-          pty: false,
-        });
-        await child.stdin.close();
-        const cancel = () => child.kill("SIGKILL");
-        signal?.addEventListener("abort", cancel, { once: true });
-        try {
-          if (signal?.aborted) cancel();
-          return await relay(child, stdout, stderr);
-        } finally {
-          signal?.removeEventListener("abort", cancel);
-        }
-      },
+      run: cached
+        ? (...args: Parameters<typeof run>) => cached(() => run(...args))
+        : run,
       close,
     };
   } catch (error) {

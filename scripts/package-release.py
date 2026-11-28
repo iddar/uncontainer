@@ -15,7 +15,7 @@ CACHE = ROOT / "dist/release-sources"
 LOCK = json.loads((ROOT / "release/sources.json").read_text())
 WEBKIT = LOCK["webkit"]
 SOURCE_FILES = [".agents/skills/uncontainer", "src", "tests", "probes", "benchmarks", "scripts", "release", "licenses",
-                "README.md", "LICENSE", "THIRD-PARTY.md", "package.json", "bun.lock",
+                "README.md", "CHANGELOG.md", "LICENSE", "THIRD-PARTY.md", "package.json", "bun.lock",
                 "tsconfig.json", "install.sh", ".gitignore", ".prettierignore"]
 
 
@@ -138,7 +138,7 @@ def main():
                            cwd=sources, check=True)
             with tarfile.open(stage / f"{name}.tar.gz", "w:gz") as archive:
                 archive.add(binary, arcname=f"{name}/uncontainer")
-                for file in ["LICENSE", "README.md", "THIRD-PARTY.md", "licenses", "release",
+                for file in ["LICENSE", "README.md", "CHANGELOG.md", "THIRD-PARTY.md", "licenses", "release",
                              ".agents/skills/uncontainer"]:
                     archive.add(sources / file, arcname=f"{name}/{file}")
         (stage / "SHA256SUMS").write_text("".join(f"{digest(path)}  {path.name}\n" for path in sorted(stage.iterdir())))

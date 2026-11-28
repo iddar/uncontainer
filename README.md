@@ -12,7 +12,7 @@ curl -fsSL https://raw.githubusercontent.com/iddar/uncontainer/main/install.sh |
 
 The [installer](https://github.com/iddar/uncontainer/blob/main/install.sh) verifies the archive against the release's SHA-256 checksum and installs `uncontainer` in `~/.local/bin`. Add that directory to your PATH if needed. For manual downloads, see [GitHub Releases](https://github.com/iddar/uncontainer/releases). To build or contribute, see the [build guide](release/BUILD.md).
 
-The current guest image is Debian ARM64. The host downloads it on first use and caches it for later runs. The host needs `tar` and the guest starts with outbound networking disabled. Install Git on the host for worktree and branch detection.
+The default guest is Debian ARM64. Starting with v0.2.0, both host platforms also support Alpine ARM64. The host downloads each selected image on first use and caches it for later runs. The host needs `tar` and the guest starts with outbound networking disabled. Install Git on the host for worktree and branch detection.
 
 ## Run a one-off check
 
@@ -23,6 +23,95 @@ uncontainer run -- sh -ec 'pwd; uname -m; cat /etc/os-release'
 ```
 
 The command starts in `/work` with a copy of the current directory, including uncommitted, untracked, and ignored files. Large directories such as `node_modules` count toward startup time and memory. Standard output, standard error, and the exit code are passed back to the caller. When the command finishes, its guest files are discarded.
+
+Use `--cpus N` on `run` or `session open` to set the CPU count. A fresh guest defaults to one vCPU and supports up to 16. For example, `uncontainer run --cpus 4 -- nproc` reports four. Opening an existing session without `--cpus` reuses its allocation. To change it, close the session and open a new one.
+
+Choose the guest image at startup:
+
+```sh
+uncontainer run --distro alpine -- cat /etc/alpine-release
+uncontainer session open --distro debian
+```
+
+Alpine uses musl and BusyBox; Debian uses glibc. Select the image that matches your project’s Linux binaries.
+
+## Outbound network access
+
+`run` and `session open` accept the same outbound network options. New guests default to `--network none`. For unrestricted outbound IPv4 TCP and DNS through the host, use `--network full`. For selected destinations, repeat `--allow HOST:PORT`:
+
+```sh
+uncontainer run --network full -- curl -fsS https://example.com
+uncontainer session open --allow pypi.org:443 --allow files.pythonhosted.org:443
+uncontainer session exec -- curl -fsS https://pypi.org/simple/idna/
+```
+
+The host resolves allowed names at boot and permits connections to those IPv4 addresses on the listed TCP ports for the guest's lifetime. Guest DNS answers only for listed names. Services sharing an allowed IP and port are reachable at that endpoint. Redirects to other destinations need their own entries. Full access includes endpoints reachable on the host's network, such as LAN services.
+
+Opening an existing session without network options keeps its policy. To change it or refresh the resolved addresses, close and reopen the session. Use `--forward` separately for connections from the host into the guest.
+
+## Project profiles
+
+Define profiles in an optional `uncontainer.json` at the Git worktree root (the current directory outside Git). Put shared boot settings there:
+
+```json
+{
+  "profiles": {
+    "test": { "cpus": 2, "network": "none", "caches": ["uv"] },
+    "deps": {
+      "cpus": 2,
+      "caches": ["uv"],
+      "allow": ["pypi.org:443", "files.pythonhosted.org:443"]
+    }
+  }
+}
+```
+
+```sh
+uncontainer profile list --json
+uncontainer run --profile test -- nproc
+uncontainer session open --profile deps
+uncontainer session list --json
+```
+
+The list reads the project configuration without starting a guest. It returns an array sorted by profile name with effective distro, CPU and network settings. An absent configuration or empty profiles object returns `[]`; invalid settings produce an error on stderr.
+
+For guest commands, a profile is loaded only when you pass `--profile NAME`. Omitted settings default to Debian, one vCPU and offline networking. Explicit distro, CPU and network flags override the corresponding profile settings, with a network override replacing the entire policy. Set host ports per worktree with `--forward`.
+
+The JSON listing reports `profile` (null for sessions opened without one), effective `distro`, `cpus`, `network` and `forwards` from the running session. Editing the file affects future guests. Use plain `session open` to reuse an existing session, or close and reopen it to apply changed settings.
+
+### Reuse downloads across worktrees
+
+Each optional `caches` entry names a directory under the guest's `/home/user/.cache`. For example, with Linux `uv` and a compatible Python already available in both guests, the profiles above support this workflow:
+
+```sh
+# First worktree, with access to PyPI
+uncontainer run --profile deps -- uv sync --locked
+
+# Second worktree, with the same lockfile and networking disabled
+uncontainer session open --profile test
+uncontainer session exec -- uv sync --locked --offline
+```
+
+Each guest builds its own `.venv`. An offline sync requires all needed packages to have been cached. Both JSON listings include the selected cache names. Profiles without `caches` skip this feature entirely.
+
+The host keeps one compressed snapshot per name, Git repository, guest distro and architecture under `$XDG_CACHE_HOME/uncontainer/projects` (default `~/.cache/uncontainer/projects`). Worktrees of the same repository can read and update these snapshots. Guests refresh their private copy before a foreground command and archive it after successful commands, so large caches add overhead. If two guests update the same snapshot concurrently, the first publication wins. Use these directories for disposable downloads.
+
+For npm and Cargo, set `"caches": ["npm", "cargo"]` in both profiles and allow HTTPS to `registry.npmjs.org`, `index.crates.io` and `static.crates.io` in the online profile for public registry dependencies. With npm, Cargo and the Rust toolchain available in both guests, run these commands **inside** their respective sessions:
+
+|       | Online worktree                                  | Offline worktree                                           |
+| ----- | ------------------------------------------------ | ---------------------------------------------------------- |
+| npm   | `npm ci --cache ~/.cache/npm`                    | `npm ci --offline --cache ~/.cache/npm`                    |
+| Cargo | `CARGO_HOME=~/.cache/cargo cargo build --locked` | `CARGO_HOME=~/.cache/cargo cargo build --locked --offline` |
+
+Each guest creates its own `node_modules` and `target`. Keep registry credentials outside the shared Cargo home.
+
+Closing a session discards its workspace (including `node_modules` and `target`) and keeps the project downloads for other worktrees. To reclaim the downloads too, run this from **any worktree of that project**:
+
+```sh
+uncontainer cache clean
+```
+
+This removes saved caches for all profiles and distros of that project. An open guest resets its named cache directories before its next foreground command. A command already in progress can finish with the old cache. To rebuild offline after cleaning, warm the cache again in a network-enabled guest.
 
 ## Keep a session for a worktree
 
@@ -36,7 +125,7 @@ uncontainer session close
 
 Opening a session copies the Git worktree root, or the current directory outside Git. Opening it again reuses the running session. Commands share guest files, processes, and localhost. If your service listens on guest port 3000, the example exposes it at `http://127.0.0.1:8080` on the host. Close and reopen the session to pick up later host edits.
 
-`session list` shows the session ID, branch at startup, uptime, host process RSS, forwarded ports, and worktree path. Use `session close <id>` from any directory. A session can outlive its host worktree. Preview those sessions before closing them:
+`session list` shows the session ID, branch at startup, uptime, host process RSS, vCPU count, outbound network policy (including every allowed host and TCP port), forwarded ports, and worktree path. Use `uncontainer session list --json` for an array of sessions, or `[]` when empty. Each record includes numeric `cpus`, `uptimeSeconds` and `rssBytes`, plus separate `network.allow` (outbound host/port pairs) and `forwards` (published host/guest port pairs). Use `session close <id>` from any directory. A session can outlive its host worktree. Preview those sessions before closing them:
 
 ```sh
 uncontainer session prune --dry-run
@@ -47,23 +136,17 @@ Pruning closes sessions whose original worktree disappeared or whose path now po
 
 ## Install the agent skill
 
-From the root of the project where your agent will work, run the command for your client.
-
-**Codex**
+From your project root, install the skill with:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/iddar/uncontainer/main/install.sh | sh -s -- --skill codex
+npx skills add iddar/uncontainer
 ```
 
-**Claude Code**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/iddar/uncontainer/main/install.sh | sh -s -- --skill claude
-```
-
-The command installs the [skill](.agents/skills/uncontainer/SKILL.md) at `.agents/skills/uncontainer/SKILL.md` for Codex or `.claude/skills/uncontainer/SKILL.md` for Claude Code. Run it again to replace that file with the current version. Commit the file in your project to share it across worktrees. Install the CLI separately using the command above.
+To select both Codex and Claude Code without prompts, use `npx skills add iddar/uncontainer --skill uncontainer -a codex claude-code -y`. Install the CLI separately using the command above.
 
 Start an agent in that project with `uncontainer` on its PATH. Try asking it to verify the current checkout in Linux, then build an artifact and verify it in a separate command. Persistent sessions require the agent's host sandbox to allow writes to the session registry and listening on a local Unix socket. A read-only sandbox can pass a one-off check with a cached guest image and still block session creation.
+
+See the [changelog](CHANGELOG.md) for release history and upcoming changes.
 
 ## License
 

@@ -15,6 +15,6 @@ Bun reports ICU 78.1. The [bundled ICU notices](licenses/bun/ICU-LICENSE) reprod
 
 Alpine’s static BusyBox uses musl. Its [copyright notice](licenses/unkernel/musl-COPYRIGHT), upstream source in `musl.tar.gz`, and the `main/musl` recipe from the same Alpine source tree accompany the release.
 
-The Debian guest image is fetched separately on first use. Its package-specific copyright files live under `/usr/share/doc` in the guest. The standalone build embeds the base kernel asset from the unkernel npm package. Upstream's notices also describe optional graphics assets distributed in that npm package.
+Debian and Alpine guest images are fetched separately on first use. Debian’s package-specific copyright files live under `/usr/share/doc` in the guest. The standalone build embeds the base kernel asset from the unkernel npm package. Upstream's notices also describe optional graphics assets distributed in that npm package.
 
 Download the source archives from the same release as your executable. [Rebuild and relinking instructions](release/README.md) identify each archive and explain how to substitute modified components.
