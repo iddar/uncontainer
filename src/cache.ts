@@ -2,7 +2,6 @@ import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  closeSync,
   createReadStream,
   createWriteStream,
   mkdirSync,
@@ -16,7 +15,9 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { Readable, Writable } from "node:stream";
+import { Writable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createZstdCompress, createZstdDecompress, constants } from "node:zlib";
 import { createKernel } from "unkernel/node";
 import { currentRoot, distros, type Distro } from "./project.js";
 import { parseSizeBytes } from "./size.js";
@@ -79,16 +80,31 @@ function cacheLimit(path: string) {
   return bytes;
 }
 
+function snapshotSuffix(file: string) {
+  return [".tar.zst", ".tar.gz"].find((suffix) => file.endsWith(suffix));
+}
+function currentArchive(dir: string, name: string) {
+  const zstd = join(dir, name + ".tar.zst");
+  return fileStat(zstd) ? zstd : join(dir, name + ".tar.gz");
+}
+
 function snapshots(root: string) {
   const snapshots = [];
   for (const distro of distros) {
     const dir = join(root, distro, "arm64");
     if (!fileStat(dir)) continue;
     for (const file of readdirSync(dir)) {
-      if (!file.endsWith(".tar.gz")) continue;
+      const suffix = snapshotSuffix(file);
+      if (!suffix) continue;
       const path = join(dir, file);
       const { size, mtimeMs } = statSync(path);
-      snapshots.push({ path, size, mtimeMs, distro, name: file.slice(0, -7) });
+      snapshots.push({
+        path,
+        size,
+        mtimeMs,
+        distro,
+        name: file.slice(0, -suffix.length),
+      });
     }
   }
   return snapshots.sort(
@@ -100,10 +116,11 @@ function snapshots(root: string) {
 function trim(
   root: string,
   limit: number,
-  replacement?: { path: string; size: number },
+  replacement?: { path: string; legacy: string; size: number },
 ) {
   const entries = snapshots(root).filter(
-    (entry) => entry.path !== replacement?.path,
+    (entry) =>
+      entry.path !== replacement?.path && entry.path !== replacement?.legacy,
   );
   let used = entries.reduce(
     (sum, entry) => sum + entry.size,
@@ -156,7 +173,7 @@ export function cleanProjectCaches() {
       const dir = join(root, distro, "arm64");
       if (!fileStat(dir)) continue;
       for (const file of readdirSync(dir)) {
-        if (file.endsWith(".tar.gz")) {
+        if (snapshotSuffix(file)) {
           rmSync(join(dir, file));
           count++;
         } else if (file.endsWith(".tmp")) {
@@ -180,20 +197,21 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
 
   const epochs = new Map<string, number>();
   async function restore(name: string) {
-    const path = join(dir, name + ".tar.gz");
     const snapshot = locked(root, (db) => {
+      const path = currentArchive(dir, name);
       const currentEpoch = epoch(db);
       const version = generation(fileStat(path));
       if (epochs.get(name) === currentEpoch && version === versions.get(name))
         return;
       return {
+        path,
         currentEpoch,
         version,
         fd: version ? openSync(path, "r") : undefined,
       };
     });
     if (!snapshot) return;
-    const { currentEpoch, version, fd } = snapshot;
+    const { path, currentEpoch, version, fd } = snapshot;
     if (fd === undefined) {
       const path = guestRoot + "/" + name;
       const made = await vm.exec("sh", [
@@ -207,46 +225,62 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
       epochs.set(name, currentEpoch);
       return;
     }
+    const input = createReadStream(path, { fd });
+    const stage = join(guestRoot, ".restore." + randomUUID());
     try {
+      const gzip = path.endsWith(".tar.gz");
+      const native =
+        !gzip &&
+        (await vm.exec("sh", ["-c", "command -v zstd >/dev/null"])).exitCode ===
+          0;
+      // Drain tar padding and require a completed decoder, including its frame
+      // checksum. This works with both BusyBox sh and Debian sh.
+      const unpack = native
+        ? `
+        { zstd -dc && touch "$1/decoded"; } | { tar -xf - -C "$1/data" && cat >/dev/null; }
+        test -f "$1/decoded"
+      `
+        : gzip
+          ? 'tar -xzf - -C "$1/data"'
+          : 'tar -xf - -C "$1/data"';
       const child = await vm.spawn(
         "sh",
-        [
-          "-ec",
-          `
-        mkdir -p "$1"
-        stage=$(mktemp -d "$1/.restore.XXXXXXXX")
-        trap 'rm -rf "$stage"' EXIT
-        tar -xzf - -C "$stage"
-        test -d "$stage/$2"
-        rm -rf "$1/$2"
-        mv "$stage/$2" "$1/$2"
-      `,
-          "restore",
-          guestRoot,
-          name,
-        ],
+        ["-ec", 'mkdir -p "$1/data"; ' + unpack, "restore", stage],
         { pty: false },
       );
-      const input = Readable.toWeb(
-        createReadStream(path, { fd, autoClose: false }),
-      ) as unknown as ReadableStream<Uint8Array>;
+      const output = Writable.fromWeb(child.stdin);
       const [end, , err] = await Promise.all([
         child.ended,
-        input.pipeTo(child.stdin),
+        gzip || native
+          ? pipeline(input, output)
+          : pipeline(input, createZstdDecompress(), output),
         new Response(child.stderr).text(),
         new Response(child.stdout).text(),
       ]);
       if (end.type !== "exit" || end.code !== 0)
         throw new Error(`Could not restore cache ${name}: ${err}`);
+      // Install only after both the host pipeline and the guest have succeeded.
+      const installed = await vm.exec("sh", [
+        "-ec",
+        'test -d "$1/data/$2"; rm -rf "$3/$2"; mv "$1/data/$2" "$3/$2"',
+        "install",
+        stage,
+        name,
+        guestRoot,
+      ]);
+      if (installed.exitCode)
+        throw new Error(installed.stderr || "Could not install cache " + name);
       versions.set(name, version);
       epochs.set(name, currentEpoch);
     } finally {
-      closeSync(fd);
+      input.destroy();
+      await vm.exec("rm", ["-rf", stage]);
     }
   }
 
   async function publish(name: string) {
-    const path = join(dir, name + ".tar.gz");
+    const path = join(dir, name + ".tar.zst");
+    const legacy = join(dir, name + ".tar.gz");
     const tmp = join(dir, randomUUID() + ".tmp");
     const stagingLimit = cacheLimit(configPath);
     if (stagingLimit === 0) {
@@ -258,7 +292,7 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
         "sh",
         [
           "-ec",
-          'mkdir -p "$1/$2"; exec tar -czf - -C "$1" "$2"',
+          'mkdir -p "$1/$2"; exec tar -cf - -C "$1" "$2"',
           "publish",
           guestRoot,
           name,
@@ -268,21 +302,27 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
       await child.stdin.close();
       let bytes = 0;
       // Drain oversized candidates without filling the host disk with the excess.
-      const archive =
-        stagingLimit === null
-          ? child.stdout
-          : child.stdout.pipeThrough(
-              new TransformStream<Uint8Array, Uint8Array>({
-                transform(chunk, controller) {
-                  bytes += chunk.byteLength;
-                  if (bytes <= stagingLimit) controller.enqueue(chunk);
-                },
-              }),
-            );
+      const bounded = new Transform({
+        transform(chunk, _encoding, callback) {
+          bytes += chunk.length;
+          callback(
+            null,
+            stagingLimit === null || bytes <= stagingLimit ? chunk : undefined,
+          );
+        },
+      });
       const [end, , err] = await Promise.all([
         child.ended,
-        archive.pipeTo(
-          Writable.toWeb(createWriteStream(tmp, { flags: "wx", mode: 0o600 })),
+        pipeline(
+          child.stdout,
+          createZstdCompress({
+            params: {
+              [constants.ZSTD_c_compressionLevel]: 3,
+              [constants.ZSTD_c_checksumFlag]: 1,
+            },
+          }),
+          bounded,
+          createWriteStream(tmp, { flags: "wx", mode: 0o600 }),
         ),
         new Response(child.stderr).text(),
       ]);
@@ -296,20 +336,24 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
         if (
           (stagingLimit !== null && bytes > stagingLimit) ||
           epoch(db) !== epochs.get(name) ||
-          generation(fileStat(path)) !== versions.get(name)
+          generation(fileStat(currentArchive(dir, name))) !== versions.get(name)
         )
           return;
         if (
-          versions.get(name) &&
+          fileStat(path) &&
           spawnSync("cmp", ["-s", tmp, path]).status === 0
-        )
+        ) {
+          // Finish cleanup if a previous CLI exited just after publishing zstd.
+          rmSync(legacy, { force: true });
           return;
+        }
         if (limit !== null) {
           const size = statSync(tmp).size;
           if (size > limit) return;
-          trim(root, limit, { path, size });
+          trim(root, limit, { path, legacy, size });
         }
         renameSync(tmp, path);
+        rmSync(legacy, { force: true });
         versions.set(name, generation(fileStat(path)));
       });
     } finally {
