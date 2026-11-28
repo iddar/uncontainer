@@ -14,6 +14,8 @@ The [installer](https://github.com/iddar/uncontainer/blob/main/install.sh) verif
 
 The default guest is Debian ARM64. Starting with v0.2.0, both host platforms also support Alpine ARM64. The host downloads each selected image on first use and caches it for later runs. The host needs `tar` and the guest starts with outbound networking disabled. Install Git on the host for worktree and branch detection.
 
+On the first Alpine boot, the host prepares and caches a read-only image with `zstd` using pinned, checksum-verified Alpine packages. The build runs in a disposable guest without host administrator privileges. Later boots reuse the image offline. If the package mirror is unavailable and only the original image is cached, the CLI can use that image with host-side decoding.
+
 ## Run a one-off check
 
 From the project directory you want to test:
@@ -140,6 +142,8 @@ uncontainer session exec -- uv sync --locked --offline
 ```
 
 Each guest builds its own `.venv`. An offline sync requires all needed packages to have been cached. Both JSON listings include the selected cache names. Profiles without `caches` skip this feature entirely.
+
+The host streams new snapshots as Zstandard-compressed tar archives (`.tar.zst`). Debian and Alpine extract them inside the guest. Older images without `zstd` stream decompression on the host and still extract files inside the guest. Existing `.tar.gz` snapshots remain readable and migrate after a successful publication.
 
 The host keeps one compressed snapshot per name, Git repository, guest distro and architecture under `$XDG_CACHE_HOME/uncontainer/projects` (default `~/.cache/uncontainer/projects`). Worktrees of the same repository can read and update these snapshots. Guests refresh their private copy before a foreground command and archive it after successful commands, so large caches add overhead. If two guests update the same snapshot concurrently, the first publication wins. Use these directories for disposable downloads.
 
