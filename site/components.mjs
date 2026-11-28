@@ -75,6 +75,7 @@ export function meta({ title, description, path, type = "website" }) {
   const url = origin + path;
   const image = `${origin}/og.png`;
   return `<meta name="description" content="${attr(description)}">
+<script defer src="https://assets.onedollarstats.com/stonks.js"></script>
 <link rel="canonical" href="${url}">
 <meta property="og:type" content="${type}"><meta property="og:site_name" content="unContainer">
 <meta property="og:title" content="${attr(title)}"><meta property="og:description" content="${attr(description)}">
