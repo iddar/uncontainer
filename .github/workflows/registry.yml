@@ -19,6 +19,7 @@ jobs:
       - run: python3 registry/build.py
         env:
           GH_TOKEN: ${{ github.token }}
+      - run: node registry/page.mjs
       - run: npm ci --prefix site
       - run: site/node_modules/.bin/wrangler deploy --config registry/wrangler.jsonc
         env:
