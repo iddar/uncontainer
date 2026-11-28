@@ -10,7 +10,7 @@ const fetchImage = `import { ensureDockerImage } from ${modulePath}; console.log
 
 // Give the child a real TTY and wait for the prompt before answering.
 const tty = `
-import os, pty, select, subprocess, sys, time
+import errno, os, pty, select, subprocess, sys, time
 master, slave = pty.openpty()
 p = subprocess.Popen(sys.argv[2:], stdin=slave, stdout=slave, stderr=slave)
 os.close(slave)
@@ -23,7 +23,17 @@ try:
         if select.select([master], [], [], 0.5)[0]:
             data += os.read(master, 8192)
     os.write(master, sys.argv[1].encode() + b"\\n")
-    p.wait(timeout=10)
+    # Drain the terminal until exit; an unhandled Bun error can exceed its buffer.
+    deadline = time.monotonic() + 10
+    while p.poll() is None:
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Child stayed alive after answering: " + repr(data[-2000:]))
+        if select.select([master], [], [], 0.2)[0]:
+            try:
+                data += os.read(master, 8192)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
     sys.stdout.buffer.write(data)
     sys.exit(p.returncode)
 finally:
