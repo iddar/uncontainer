@@ -179,11 +179,12 @@ ${architecture()}</section>
 
 <section id="skills" class="split"><div><p class="eyebrow">Agent skill</p>
 <h2>Your agent knows when to use it.</h2>
-<p>The unContainer skill teaches Codex and Claude Code when a fresh check is enough, when to keep a session open for a build or a running service, and to close what it opened.</p>
+<p>The unContainer skill teaches Codex and Claude Code when a fresh check is enough, when to keep a session open for a build or a running service, how to serve a dev app at a local HTTPS URL, and to close what it opened.</p>
 <p><a href="${github}/blob/main/.agents/skills/uncontainer/SKILL.md">Read the skill on GitHub ↗</a></p></div>
 <div class="install-steps"><h3>Add the skill from your project root</h3>${command("npx skills add iddar/uncontainer", true)}
 <h3>Then ask</h3><blockquote>“Build this checkout in Linux, then run the tests in the same session using that build.”</blockquote>
-<blockquote>“Start the API on port 3000 in this worktree and tell me which host port to open.”</blockquote></div></section>
+<blockquote>“Start the API on port 3000 in this worktree and tell me which host port to open.”</blockquote>
+<blockquote>“Serve this branch’s Vite app over HTTPS as checkout and give me the URL.”</blockquote></div></section>
 
 <section id="install" class="split"><div><p class="eyebrow">Install</p><h2>One command. No daemon.</h2>
 <p>The installer verifies the archive checksum and puts <code>uncontainer</code> in <code>~/.local/bin</code>. The first run downloads the guest image once.</p>
