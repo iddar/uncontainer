@@ -4,7 +4,8 @@
 
 ### Changed
 
-- Skip recompressing unchanged project caches after foreground commands.
+- Skip recompressing unchanged project caches after foreground commands and stream changed snapshots through host gzip.
+- Query up to eight workers concurrently in `session list` while preserving worktree order.
 
 ## 0.2.0 - 2026-11-27
 
