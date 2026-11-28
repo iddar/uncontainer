@@ -47,4 +47,31 @@ install_uncontainer() {
   esac
 }
 
-install_uncontainer
+install_skill() {
+  case "$1" in
+    codex) dir=.agents/skills/uncontainer ;;
+    claude) dir=.claude/skills/uncontainer ;;
+    *) echo "Choose codex or claude." >&2; return 2 ;;
+  esac
+
+  mkdir -p "$dir"
+  staged=$(mktemp "$dir/.SKILL.md.XXXXXXXX")
+  trap 'rm -f "$staged"' EXIT
+  trap 'exit 1' HUP INT TERM
+  curl -fsSL --retry 3 \
+    https://raw.githubusercontent.com/iddar/uncontainer/main/.agents/skills/uncontainer/SKILL.md \
+    -o "$staged"
+  test -s "$staged"
+  chmod 644 "$staged"
+  mv -f "$staged" "$dir/SKILL.md"
+  echo "Installed $dir/SKILL.md"
+}
+
+if [ "$#" -eq 0 ]; then
+  install_uncontainer
+elif [ "$#" -eq 2 ] && [ "$1" = "--skill" ]; then
+  install_skill "$2"
+else
+  echo "Usage: install.sh [--skill codex|claude]" >&2
+  exit 2
+fi

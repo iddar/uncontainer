@@ -47,15 +47,21 @@ Pruning closes sessions whose original worktree disappeared or whose path now po
 
 ## Install the agent skill
 
-Install the CLI using the instructions above. From the unpacked release directory or the unContainer source checkout, copy the [skill](.agents/skills/uncontainer/SKILL.md) into the project where your agent will work. For Codex:
+From the root of the project where your agent will work, run the command for your client.
+
+**Codex**
 
 ```sh
-project=/absolute/path/to/your-project
-mkdir -p "$project/.agents/skills"
-cp -R .agents/skills/uncontainer "$project/.agents/skills/"
+curl -fsSL https://raw.githubusercontent.com/iddar/uncontainer/main/install.sh | sh -s -- --skill codex
 ```
 
-For Claude Code, use `$project/.claude/skills/` as the destination instead. Commit the skill in the target project to make it available in new worktrees. [Claude Code skill locations](https://code.claude.com/docs/en/skills)
+**Claude Code**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/iddar/uncontainer/main/install.sh | sh -s -- --skill claude
+```
+
+The command installs the [skill](.agents/skills/uncontainer/SKILL.md) at `.agents/skills/uncontainer/SKILL.md` for Codex or `.claude/skills/uncontainer/SKILL.md` for Claude Code. Run it again to replace that file with the current version. Commit the file in your project to share it across worktrees. Install the CLI separately using the command above.
 
 Start an agent in that project with `uncontainer` on its PATH. Try asking it to verify the current checkout in Linux, then build an artifact and verify it in a separate command. Persistent sessions require the agent's host sandbox to allow writes to the session registry and listening on a local Unix socket. A read-only sandbox can pass a one-off check with a cached guest image and still block session creation.
 
