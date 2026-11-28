@@ -47,7 +47,15 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
-      - run: python3 scripts/package-release.py
+      - name: Package release assets
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            python3 scripts/package-release.py --release-tag "$RELEASE_TAG"
+          else
+            python3 scripts/package-release.py
+          fi
       - run: shasum -a 256 -c SHA256SUMS
         working-directory: dist/release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

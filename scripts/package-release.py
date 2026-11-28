@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import json
 import io
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -99,7 +100,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "dist/release")
     parser.add_argument("--webkit-checkout", type=Path, help="Reuse a local Git checkout containing the pinned commit")
+    parser.add_argument("--release-tag", help="Pin the downloadable installer to this CLI release")
     options = parser.parse_args()
+    if options.release_tag and not re.fullmatch(r"v[0-9][A-Za-z0-9._-]*", options.release_tag):
+        parser.error("Invalid release tag")
     output = options.output.resolve()
     if output.exists():
         parser.error(f"{output} exists; choose a fresh --output directory")
@@ -141,6 +145,10 @@ def main():
                 for file in ["LICENSE", "README.md", "CHANGELOG.md", "THIRD-PARTY.md", "licenses", "release",
                              ".agents/skills/uncontainer"]:
                     archive.add(sources / file, arcname=f"{name}/{file}")
+        installer = (ROOT / "install.sh").read_text()
+        if options.release_tag:
+            installer = installer.replace("releases/latest/download", f"releases/download/{options.release_tag}")
+        (stage / "install.sh").write_text(installer)
         (stage / "SHA256SUMS").write_text("".join(f"{digest(path)}  {path.name}\n" for path in sorted(stage.iterdir())))
         stage.rename(output)
     print(output)
