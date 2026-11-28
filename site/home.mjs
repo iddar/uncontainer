@@ -190,9 +190,9 @@ ${architecture()}</section>
 <blockquote>“Serve this branch’s Vite app over HTTPS as checkout and give me the URL.”</blockquote></div></section>
 
 <section id="install" class="split"><div><p class="eyebrow">Install</p><h2>One command. No daemon.</h2>
-<p>The installer verifies the archive checksum and puts <code>uncontainer</code> in <code>~/.local/bin</code>. The first run downloads the guest image once.</p>
+<p>The installer verifies the archive checksum and puts <code>uncontainer</code> in <code>~/.local/bin</code>. The first run downloads the guest image once. Later, <code>uncontainer update</code> upgrades the CLI and the images you use, after checking each download against the <a href="https://registry.uncontainer.dev/">release registry</a>, which lists every release and image with its checksum.</p>
 <p class="limits">Runs on macOS ARM64 and Linux ARM64 with glibc. Guests are ARM64. Host edits reach an open session when you close and reopen it, and stream live into <code>run --https</code>. Local HTTPS needs <code>mkcert</code>.</p></div>
-<div class="install-steps"><h3>Install the CLI</h3>${command("curl -fsSL https://uncontainer.dev/install | sh", true)}<h3>Run your first Linux command</h3>${command("uncontainer run -- uname -m", true)}<samp>aarch64</samp><span role="status" class="sr" id="copy-status"></span></div></section>
+<div class="install-steps"><h3>Install the CLI</h3>${command("curl -fsSL https://uncontainer.dev/install | sh", true)}<h3>Run your first Linux command</h3>${command("uncontainer run -- uname -m", true)}<samp>aarch64</samp><h3>Stay current</h3>${command("uncontainer update --check", true)}<span role="status" class="sr" id="copy-status"></span></div></section>
 </main>
-<footer><div class="bar">${brand()}<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/releases">Releases ↗</a><a href="${github}">Source ↗</a></nav></div></footer></body></html>`;
+<footer><div class="bar">${brand()}<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/releases">Releases ↗</a><a href="https://registry.uncontainer.dev/">Registry ↗</a><a href="${github}">Source ↗</a></nav></div></footer></body></html>`;
 }
