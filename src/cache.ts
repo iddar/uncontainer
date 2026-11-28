@@ -15,7 +15,9 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { Readable, Writable } from "node:stream";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createGzip } from "node:zlib";
 import { createKernel } from "unkernel/node";
 import { currentRoot, type Distro } from "./project.js";
 
@@ -165,7 +167,7 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
         "sh",
         [
           "-ec",
-          'mkdir -p "$1/$2"; exec tar -czf - -C "$1" "$2"',
+          'mkdir -p "$1/$2"; exec tar -cf - -C "$1" "$2"',
           "publish",
           guestRoot,
           name,
@@ -175,8 +177,10 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
       await child.stdin.close();
       const [end, , err] = await Promise.all([
         child.ended,
-        child.stdout.pipeTo(
-          Writable.toWeb(createWriteStream(tmp, { flags: "wx", mode: 0o600 })),
+        pipeline(
+          child.stdout,
+          createGzip({ level: 1 }),
+          createWriteStream(tmp, { flags: "wx", mode: 0o600 }),
         ),
         new Response(child.stderr).text(),
       ]);

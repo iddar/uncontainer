@@ -107,26 +107,37 @@ function worktreeState(root: string, originalId?: string | null) {
 
 async function listSessions(db: Database, json: boolean) {
   const sessions = [];
-  for (const row of db
+  const rowsByRoot = db
     .query<SessionRow, []>("SELECT * FROM sessions ORDER BY root")
-    .all()) {
-    const status = await live(db, row);
-    if (!status) continue;
-    // Workers predating configurable CPU and network always used one offline vCPU.
-    sessions.push({
-      id: row.id,
-      branch: status.branch === "—" ? null : (status.branch ?? null),
-      worktree: row.root,
-      worktreeState: worktreeState(row.root, status.rootId) ?? "present",
-      distro: status.distro ?? defaultDistro,
-      ...(status.caches?.length && { caches: status.caches }),
-      profile: status.profile ?? null,
-      cpus: status.cpus ?? 1,
-      network: describeNetwork(status.network ?? "none"),
-      uptimeSeconds: status.uptime ?? null,
-      rssBytes: status.rss ?? null,
-      forwards: status.forwards,
-    });
+    .all();
+  // Bound open sockets. Await the whole batch before releasing the registry on error.
+  const batchSize = 8;
+  for (let i = 0; i < rowsByRoot.length; i += batchSize) {
+    const results = await Promise.allSettled(
+      rowsByRoot.slice(i, i + batchSize).map(async (row) => {
+        const status = await live(db, row);
+        if (!status) return;
+        // Workers predating configurable CPU and network always used one offline vCPU.
+        return {
+          id: row.id,
+          branch: status.branch === "—" ? null : (status.branch ?? null),
+          worktree: row.root,
+          worktreeState: worktreeState(row.root, status.rootId) ?? "present",
+          distro: status.distro ?? defaultDistro,
+          ...(status.caches?.length && { caches: status.caches }),
+          profile: status.profile ?? null,
+          cpus: status.cpus ?? 1,
+          network: describeNetwork(status.network ?? "none"),
+          uptimeSeconds: status.uptime ?? null,
+          rssBytes: status.rss ?? null,
+          forwards: status.forwards,
+        };
+      }),
+    );
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+      if (result.value) sessions.push(result.value);
+    }
   }
   if (json) {
     console.log(JSON.stringify(sessions, null, 2));
