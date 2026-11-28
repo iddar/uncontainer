@@ -61,3 +61,26 @@ export function snippet(text, label) {
     .replaceAll(">", "&gt;");
   return `<div class="command snippet">${label ? `<span class="snippet-label">${label}</span>` : ""}<code>${escaped}</code><button type="button" data-copy>Copy</button></div>`;
 }
+
+export const origin = "https://uncontainer.dev";
+
+const attr = (value) =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;");
+
+// Shared <head> tags: description, canonical URL, Open Graph and Twitter card.
+export function meta({ title, description, path, type = "website" }) {
+  const url = origin + path;
+  const image = `${origin}/og.png`;
+  return `<meta name="description" content="${attr(description)}">
+<link rel="canonical" href="${url}">
+<meta property="og:type" content="${type}"><meta property="og:site_name" content="unContainer">
+<meta property="og:title" content="${attr(title)}"><meta property="og:description" content="${attr(description)}">
+<meta property="og:url" content="${url}"><meta property="og:image" content="${image}">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="unContainer: a Linux for every agent. Your disk stays flat.">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${attr(title)}">
+<meta name="twitter:description" content="${attr(description)}"><meta name="twitter:image" content="${image}">`;
+}

@@ -1,0 +1,167 @@
+<!doctype html>
+<!-- Source for public/og.png. Regenerate with `npm run og` (needs Google Chrome). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root {
+        --bg: #141516;
+        --paper: #faf6ed;
+        --muted: #b9b7b0;
+        --orange: #ff803d;
+        --ram: #7fd1ae;
+        --line: #404143;
+        --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+      }
+      body {
+        background: var(--bg);
+        background-image:
+          linear-gradient(#ffffff06 1px, transparent 1px),
+          linear-gradient(90deg, #ffffff06 1px, transparent 1px);
+        background-size: 30px 30px;
+        color: var(--paper);
+        font-family: system-ui, sans-serif;
+        padding: 64px 72px;
+        display: grid;
+        grid-template-columns: 1fr 400px;
+        grid-template-rows: auto 1fr auto;
+        column-gap: 48px;
+      }
+      .brand {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font: 700 30px var(--mono);
+      }
+      h1 {
+        align-self: center;
+        margin: 0;
+        font-size: 66px;
+        line-height: 1.02;
+        letter-spacing: -0.045em;
+        font-weight: 700;
+      }
+      h1 em {
+        font-style: normal;
+        color: var(--orange);
+      }
+      .fleet {
+        align-self: center;
+        border: 1px solid var(--line);
+        background: #171819;
+        padding: 22px;
+        font: 17px var(--mono);
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 112px 1fr auto;
+        align-items: center;
+        gap: 12px;
+        padding: 13px 0;
+        border-bottom: 1px dashed var(--line);
+      }
+      .row span:first-child {
+        color: var(--muted);
+      }
+      .vm {
+        border: 1px solid var(--ram);
+        background: #7fd1ae14;
+        padding: 5px 10px;
+        text-align: center;
+      }
+      .vm b {
+        color: var(--ram);
+      }
+      .port {
+        color: var(--orange);
+      }
+      .disk {
+        margin-top: 18px;
+        display: flex;
+        justify-content: space-between;
+        font-size: 14px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+      }
+      .bar {
+        margin-top: 10px;
+        height: 12px;
+        border: 1px solid var(--line);
+        display: flex;
+      }
+      .bar i:first-child {
+        width: 14%;
+        background: var(--paper);
+      }
+      .bar i:last-child {
+        width: 22%;
+        background: var(--orange);
+      }
+      footer {
+        grid-column: 1 / -1;
+        display: flex;
+        justify-content: space-between;
+        font: 22px var(--mono);
+        color: var(--muted);
+        border-top: 1px solid var(--line);
+        padding-top: 22px;
+      }
+      footer b {
+        color: var(--paper);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="brand">
+      <svg
+        width="40"
+        height="40"
+        viewBox="0 0 32 32"
+        fill="none"
+        stroke="#ff803d"
+        aria-hidden="true"
+      >
+        <path
+          stroke-width="3"
+          stroke-linecap="square"
+          d="M8.5 7.5h-5v17h5 M23.5 7.5h5v17h-5"
+        />
+        <path stroke-width="1.5" d="M11 25h10" />
+      </svg>
+      unContainer
+    </div>
+    <h1>A Linux for every agent.<br /><em>Your disk stays flat.</em></h1>
+    <div class="fleet">
+      <div class="row">
+        <span>feat/api</span><span class="vm"><b>Linux</b> :3000</span
+        ><span class="port">:57155</span>
+      </div>
+      <div class="row">
+        <span>fix/login</span><span class="vm"><b>Linux</b> :3000</span
+        ><span class="port">:57161</span>
+      </div>
+      <div class="row">
+        <span>chore/deps</span><span class="vm"><b>Linux</b> :3000</span
+        ><span class="port">:57170</span>
+      </div>
+      <div class="disk"><span>Host disk</span><span>budgeted</span></div>
+      <div class="bar"><i></i><i></i></div>
+    </div>
+    <footer>
+      <b>uncontainer.dev</b
+      ><span>One disposable Linux session per Git worktree</span>
+    </footer>
+  </body>
+</html>
