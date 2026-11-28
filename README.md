@@ -26,6 +26,10 @@ The command starts in `/work` with a copy of the current directory, including un
 
 Use `--cpus N` on `run` or `session open` to set the CPU count. A fresh guest defaults to one vCPU and supports up to 16. For example, `uncontainer run --cpus 4 -- nproc` reports four. Opening an existing session without `--cpus` reuses its allocation. To change it, close the session and open a new one.
 
+Use `--memory 512MiB` or `--memory 1GiB` to set the RAM shared by the guest kernel and all its processes. Both commands accept whole MiB from 128 MiB through 4 GiB. For example, `uncontainer session open --cpus 2 --memory 1GiB` starts a two-vCPU session with 1 GiB of guest RAM. Omitting the flag keeps the engine default for new guests. Changes require a new session.
+
+In `session list --json`, `memoryMiB` is the guest allocation and `rssBytes` is the current resident size of the host worker, including runtime overhead. Older workers report `null` for guest RAM.
+
 Choose the guest image at startup:
 
 ```sh
@@ -34,6 +38,21 @@ uncontainer session open --distro debian
 ```
 
 Alpine uses musl and BusyBox; Debian uses glibc. Select the image that matches your project’s Linux binaries.
+
+### Docker and Compose
+
+Choose `debian:docker` for a Debian guest with Docker Engine and Compose preinstalled. Each session has its own daemon, images and volumes. Closing it discards that state. The prepared base image stays in the host cache for other worktrees.
+
+```sh
+uncontainer session open --distro debian:docker
+uncontainer session exec -- docker version
+uncontainer session exec -- docker compose version
+uncontainer session close
+```
+
+On first use, unContainer reads the release manifest, shows the image download size and asks `Download now? [Y/n]`. Press Enter to accept or type `n` to cancel. The host verifies the SHA-256 before caching the image. The shared image lives under `$XDG_CACHE_HOME/uncontainer/images` (default `~/.cache/uncontainer/images`). Later sessions can use it offline. In CI, authorize the download explicitly with `uncontainer run --distro debian:docker --yes -- docker compose version`. Without a terminal, a missing image requires `--yes`.
+
+Profiles accept `"distro": "debian:docker"`. The guest's outbound policy still applies to registry pulls. For multi-service Compose projects, use `network_mode: host` inside the guest and publish guest ports with `--publish`. The current guest kernel cannot create Compose's default bridge network.
 
 ## Outbound network access
 
@@ -55,8 +74,14 @@ Define profiles in an optional `uncontainer.json` at the Git worktree root (the 
 
 ```json
 {
+  "cacheMaxSize": "512MiB",
   "profiles": {
-    "test": { "cpus": 2, "network": "none", "caches": ["uv"] },
+    "test": {
+      "cpus": 2,
+      "memory": "512MiB",
+      "network": "none",
+      "caches": ["uv"]
+    },
     "deps": {
       "cpus": 2,
       "caches": ["uv"],
@@ -73,9 +98,9 @@ uncontainer session open --profile deps
 uncontainer session list --json
 ```
 
-The list reads the project configuration without starting a guest. It returns an array sorted by profile name with effective distro, CPU and network settings. An absent configuration or empty profiles object returns `[]`; invalid settings produce an error on stderr.
+The list reads the project configuration without starting a guest. It returns an array sorted by profile name with effective distro, CPU and network settings, plus `memoryMiB` when configured. An absent configuration or empty profiles object returns `[]`; invalid settings produce an error on stderr.
 
-For guest commands, a profile is loaded only when you pass `--profile NAME`. Omitted settings default to Debian, one vCPU and offline networking. Explicit distro, CPU and network flags override the corresponding profile settings, with a network override replacing the entire policy. Set host ports per worktree with `--forward`.
+For guest commands, a profile is loaded only when you pass `--profile NAME`. Omitted settings default to Debian, one vCPU and offline networking. Explicit distro, CPU, memory and network flags override the corresponding profile settings, with a network override replacing the entire policy. Publish guest ports per worktree with `--publish`.
 
 The JSON listing reports `profile` (null for sessions opened without one), effective `distro`, `cpus`, `network` and `forwards` from the running session. Editing the file affects future guests. Use plain `session open` to reuse an existing session, or close and reopen it to apply changed settings.
 
@@ -95,6 +120,10 @@ uncontainer session exec -- uv sync --locked --offline
 Each guest builds its own `.venv`. An offline sync requires all needed packages to have been cached. Both JSON listings include the selected cache names. Profiles without `caches` skip this feature entirely.
 
 The host keeps one compressed snapshot per name, Git repository, guest distro and architecture under `$XDG_CACHE_HOME/uncontainer/projects` (default `~/.cache/uncontainer/projects`). Worktrees of the same repository can read and update these snapshots. Guests refresh their private copy before a foreground command and archive it after successful commands, so large caches add overhead. If two guests update the same snapshot concurrently, the first publication wins. Use these directories for disposable downloads.
+
+Set the top-level `cacheMaxSize` in the **primary checkout** to budget retained compressed snapshots across all worktrees and guest variants. Outside Git, set it at the project root. The budget is optional. When opening a cache-enabled guest or publishing a snapshot, unContainer applies the limit and evicts older snapshots first. An individual snapshot larger than the budget is skipped. Use `0B` to retain no snapshots. Temporary archives, cache metadata and downloaded distro images fall outside this budget.
+
+Run `uncontainer cache stats --json` from any worktree to inspect `retainedBytes`, `limitBytes` and the size of each snapshot. A lowered limit takes effect at the next cache-enabled boot or publication. When upgrading, reopen cache-writing sessions so all workers enforce the same budget.
 
 For npm and Cargo, set `"caches": ["npm", "cargo"]` in both profiles and allow HTTPS to `registry.npmjs.org`, `index.crates.io` and `static.crates.io` in the online profile for public registry dependencies. With npm, Cargo and the Rust toolchain available in both guests, run these commands **inside** their respective sessions:
 
@@ -124,6 +153,8 @@ uncontainer session close
 ```
 
 Opening a session copies the Git worktree root, or the current directory outside Git. Opening it again reuses the running session. Commands share guest files, processes, and localhost. If your service listens on guest port 3000, the example exposes it at `http://127.0.0.1:8080` on the host. Close and reopen the session to pick up later host edits.
+
+For concurrent worktrees, use `uncontainer session open --publish 3000`. The OS assigns a free loopback TCP port and unContainer prints the mapping to stderr. Use the printed host port for the lifetime of the session, including when reopening the same worktree. For a fixed host port use `--publish 8080:3000` (also spelled `--forward 8080:3000`). Both forms also work with `run`. Repeat the flag to publish more services.
 
 `session list` shows the session ID, branch at startup, uptime, host process RSS, vCPU count, outbound network policy (including every allowed host and TCP port), forwarded ports, and worktree path. Use `uncontainer session list --json` for an array of sessions, or `[]` when empty. Each record includes numeric `cpus`, `uptimeSeconds` and `rssBytes`, plus separate `network.allow` (outbound host/port pairs) and `forwards` (published host/guest port pairs). Use `session close <id>` from any directory. A session can outlive its host worktree. Preview those sessions before closing them:
 

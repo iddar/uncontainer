@@ -16,8 +16,10 @@ export type BootOptions = {
   profile?: string;
   caches?: string[];
   distro?: Distro;
+  dockerImagePath?: string;
   forwards?: Forward[];
   cpus?: number;
+  memoryMiB?: number;
   network?: NetworkPolicy;
 };
 type Kernel = Awaited<ReturnType<typeof createKernel>>;
@@ -53,7 +55,7 @@ async function copyWorkspace(vm: Kernel, distro: Distro) {
 
   const unpack = await vm.spawn(
     "tar",
-    distro === "debian"
+    distro !== "alpine"
       ? ["--warning=no-unknown-keyword", "-xf", "-"]
       : ["-xf", "-"],
     { cwd: "/work", pty: false },
@@ -92,32 +94,51 @@ async function bridge(vm: Kernel, socket: Socket, port: number) {
   }
 }
 
-async function bootGuest(image: Distro, cpus: number, policy: NetworkPolicy) {
+async function bootGuest(
+  image: Distro,
+  cpus: number,
+  policy: NetworkPolicy,
+  memoryMiB?: number,
+  dockerImagePath?: string,
+) {
   const net = await guestNetwork(policy);
-  if (!Bun.isStandaloneExecutable) {
-    return createKernel({ net, cpus, distro: await fetchDistro(image) });
-  }
+  const releaseUrl = Bun.isStandaloneExecutable
+    ? (process.env.UNKERNEL_RELEASE_URL ??
+      `https://github.com/pithings/unkernel/releases/download/v${unkernelPackage.version}/`)
+    : undefined;
+  const distro =
+    image === "debian:docker"
+      ? dockerImagePath
+      : await fetchDistro(image, { releaseUrl });
+  if (!distro) throw new Error("The debian:docker image has not been prepared");
+  if (!Bun.isStandaloneExecutable)
+    return createKernel({ net, cpus, memoryMiB, distro });
   const kernel = Bun.embeddedFiles.find(
     (file) => "name" in file && file.name === "unkernel.wasm",
   );
   if (!kernel)
     throw new Error("The executable is missing its embedded unkernel.wasm");
-  const releaseUrl =
-    process.env.UNKERNEL_RELEASE_URL ??
-    `https://github.com/pithings/unkernel/releases/download/v${unkernelPackage.version}/`;
-  const distro = await fetchDistro(image, { releaseUrl });
-  return createKernel({ net, cpus, distro, kernel: await kernel.bytes() });
+  return createKernel({
+    net,
+    cpus,
+    memoryMiB,
+    distro,
+    kernel: await kernel.bytes(),
+  });
 }
 
 export async function openWorktree({
   caches = [],
   forwards = [],
   cpus = 1,
+  memoryMiB,
   distro = defaultDistro,
+  dockerImagePath,
   network = "none",
 }: BootOptions = {}) {
-  const vm = await bootGuest(distro, cpus, network);
+  const vm = await bootGuest(distro, cpus, network, memoryMiB, dockerImagePath);
   const servers: Server[] = [];
+  const published: Forward[] = [];
   const sockets = new Set<Socket>();
   async function close() {
     const stopped = servers.map(
@@ -129,6 +150,8 @@ export async function openWorktree({
   try {
     if (vm.stats().cpus !== cpus)
       throw new Error(`Guest could not boot with ${cpus} vCPUs`);
+    if (memoryMiB !== undefined && memoryMiB !== vm.memoryMiB)
+      throw new Error(`Guest could not boot with ${memoryMiB} MiB of RAM`);
     await copyWorkspace(vm, distro);
     for (const { host, guest } of forwards) {
       const server = createServer({ allowHalfOpen: true }, (socket) => {
@@ -140,6 +163,10 @@ export async function openWorktree({
       server.listen(host, "127.0.0.1");
       await once(server, "listening");
       servers.push(server);
+      const address = server.address();
+      if (!address || typeof address === "string")
+        throw new Error("Missing TCP listener address");
+      published.push({ host: address.port, guest });
     }
     const cached = caches.length
       ? projectCaches(vm, distro, caches)
@@ -164,6 +191,8 @@ export async function openWorktree({
       }
     }
     return {
+      forwards: published,
+      memoryMiB: vm.memoryMiB,
       run: cached
         ? (...args: Parameters<typeof run>) => cached(() => run(...args))
         : run,

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { ensureDockerImage } from "./variant.js";
 import { openWorktree } from "./worktree.js";
 
 import { endpoint, type NetworkPolicy } from "./network.js";
@@ -7,19 +8,27 @@ import {
   listProfiles,
   loadProfile,
   validCpus,
+  distros,
+  parseMemoryMiB,
+  memoryRange,
   validDistro,
   type Distro,
 } from "./project.js";
 
 const usage = `Usage:
-  uncontainer run [--profile NAME] [--distro debian|alpine] [--cpus N] [--network none|full | --allow HOST:PORT ...] [--forward HOST:GUEST] -- <command> [args...]
-  uncontainer session open [--profile NAME] [--distro debian|alpine] [--cpus N] [--network none|full | --allow HOST:PORT ...] [--forward HOST:GUEST]
+  uncontainer run [--profile NAME] [--distro ${distros.join("|")}] [--yes] [--cpus N] [--memory SIZE] [--network none|full | --allow HOST:PORT ...] [--publish [HOST:]GUEST] -- <command> [args...]
+  uncontainer session open [--profile NAME] [--distro ${distros.join("|")}] [--yes] [--cpus N] [--memory SIZE] [--network none|full | --allow HOST:PORT ...] [--publish [HOST:]GUEST]
   uncontainer session exec -- <command> [args...]
   uncontainer profile list --json
+  uncontainer cache stats [--json]
   uncontainer cache clean
   uncontainer session list [--json]
   uncontainer session close [id]
-  uncontainer session prune [--dry-run]`;
+  uncontainer session prune [--dry-run]
+
+  --publish [HOST:]GUEST (alias --forward) binds a loopback TCP port.
+  Omit HOST to let the OS assign a free port.
+  --yes approves downloading the optional debian:docker image.`;
 
 async function main([action, ...tokens]: string[]) {
   if (action === "--help" || action === "-h") {
@@ -32,8 +41,21 @@ async function main([action, ...tokens]: string[]) {
     return process.exitCode ?? 0;
   }
   if (action === "cache") {
+    if (
+      tokens[0] === "stats" &&
+      (tokens.length === 1 || (tokens.length === 2 && tokens[1] === "--json"))
+    ) {
+      const { projectCacheStats } = await import("./cache.js");
+      const stats = projectCacheStats();
+      if (tokens[1] === "--json") console.log(JSON.stringify(stats, null, 2));
+      else
+        console.log(
+          `Retained: ${stats.retainedBytes} bytes in ${stats.snapshots.length} snapshot(s). Limit: ${stats.limitBytes === null ? "unlimited" : stats.limitBytes + " bytes"}.`,
+        );
+      return 0;
+    }
     if (tokens.length !== 1 || tokens[0] !== "clean") {
-      console.error("Usage: uncontainer cache clean");
+      console.error("Usage: uncontainer cache clean | stats [--json]");
       return 2;
     }
     const { cleanProjectCaches } = await import("./cache.js");
@@ -52,25 +74,34 @@ async function main([action, ...tokens]: string[]) {
   const forwards = [];
   let network: NetworkPolicy | undefined;
   let caches: string[] | undefined;
+  let yes = false;
   let profile: string | undefined;
   let distro: Distro | undefined;
+  let memoryMiB: number | undefined;
   let cpus: number | undefined;
   while (
     (action === "run" || operation === "open") &&
     [
+      "--yes",
       "--distro",
       "--profile",
       "--forward",
+      "--publish",
       "--cpus",
+      "--memory",
       "--network",
       "--allow",
     ].includes(tokens[0])
   ) {
     const flag = tokens.shift();
+    if (flag === "--yes") {
+      yes = true;
+      continue;
+    }
     if (flag === "--distro") {
       const value = tokens.shift();
       if (distro !== undefined || !validDistro(value)) {
-        console.error("--distro expects one value: debian or alpine");
+        console.error(`--distro expects one value: ${distros.join(", ")}`);
         return 2;
       }
       distro = value;
@@ -108,6 +139,15 @@ async function main([action, ...tokens]: string[]) {
       if (!network.includes(rule)) network.push(rule);
       continue;
     }
+    if (flag === "--memory") {
+      const mib = parseMemoryMiB(tokens.shift());
+      if (memoryMiB !== undefined || mib === undefined) {
+        console.error(`--memory expects ${memoryRange}, specified once`);
+        return 2;
+      }
+      memoryMiB = mib;
+      continue;
+    }
     if (flag === "--cpus") {
       const value = tokens.shift() ?? "";
       if (
@@ -124,34 +164,44 @@ async function main([action, ...tokens]: string[]) {
     const spec = tokens.shift() ?? "";
     const ports = spec.split(":").map(Number);
     if (
-      !/^\d{1,5}:\d{1,5}$/.test(spec) ||
+      !/^(?:\d{1,5}:)?\d{1,5}$/.test(spec) ||
       ports.some((port) => port < 1 || port > 65535)
     ) {
       console.error(
-        "--forward expects HOST:GUEST with both ports between 1 and 65535",
+        `${flag} expects [HOST:]GUEST with ports between 1 and 65535`,
       );
       return 2;
     }
-    forwards.push({ host: ports[0], guest: ports[1] });
+    forwards.push({
+      host: ports.length === 2 ? ports[0] : 0,
+      guest: ports.at(-1)!,
+    });
   }
   if (profile !== undefined) {
     const defaults = await loadProfile(profile);
     caches = defaults.caches;
     distro ??= defaults.distro;
     cpus ??= defaults.cpus;
+    memoryMiB ??= defaults.memoryMiB;
     network ??= defaults.network;
   }
   if (Array.isArray(network)) network.sort();
   if (action === "session") {
     const { session } = await import("./sessions.js");
-    return session(operation ?? "", tokens, {
-      caches,
-      forwards,
-      cpus,
-      network,
-      profile,
-      distro,
-    });
+    return session(
+      operation ?? "",
+      tokens,
+      {
+        caches,
+        forwards,
+        cpus,
+        memoryMiB,
+        network,
+        profile,
+        distro,
+      },
+      yes,
+    );
   }
   const [separator, command, ...args] = tokens;
   if (action !== "run" || separator !== "--" || !command) {
@@ -162,10 +212,15 @@ async function main([action, ...tokens]: string[]) {
     caches,
     forwards,
     cpus,
+    memoryMiB,
     network,
     distro,
+    dockerImagePath:
+      distro === "debian:docker" ? await ensureDockerImage(yes) : undefined,
   });
   try {
+    for (const port of worktree.forwards)
+      console.error(`127.0.0.1:${port.host} -> guest:${port.guest}`);
     return await worktree.run(command, args);
   } finally {
     await worktree.close();

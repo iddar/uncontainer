@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-11-28
+
+### Added
+
+- Run Docker Engine and Compose in the optional `debian:docker` guest. On first use, the CLI shows the image size and asks before downloading. CI and agents can pass `--yes`. Worktrees share the verified base image and keep separate Docker state.
+- Set guest RAM with `--memory` or the profile's `memory` setting. Session listings show guest capacity alongside host RSS.
+- Budget retained project cache snapshots with `cacheMaxSize` and inspect their sizes with `cache stats --json`.
+- Assign a free host TCP port with `--publish GUEST` on runs and sessions.
+
 ## 0.2.0 - 2026-11-27
 
 ### Added

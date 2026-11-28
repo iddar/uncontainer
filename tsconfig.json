@@ -10,5 +10,11 @@
     "skipLibCheck": true,
     "types": ["bun"]
   },
-  "include": ["src", "probes", "benchmarks/*.ts", "tests"]
+  "include": [
+    "src",
+    "probes",
+    "benchmarks/*.ts",
+    "tests",
+    "release/images/**/*.ts"
+  ]
 }

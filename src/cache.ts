@@ -8,6 +8,7 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -17,7 +18,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { createKernel } from "unkernel/node";
-import { currentRoot, type Distro } from "./project.js";
+import { currentRoot, distros, type Distro } from "./project.js";
+import { parseSizeBytes } from "./size.js";
 
 type Kernel = Awaited<ReturnType<typeof createKernel>>;
 const guestRoot = "/home/user/.cache";
@@ -46,6 +48,89 @@ function projectDirectory() {
   );
 }
 
+// The first worktree is the primary checkout (or the bare repository itself).
+// All branches read the same ceiling, including workers opened before an edit.
+function cacheConfigPath() {
+  const git = spawnSync("git", ["worktree", "list", "--porcelain", "-z"], {
+    encoding: "utf8",
+  });
+  const primary =
+    git.status === 0
+      ? git.stdout.split("\0", 1)[0].slice("worktree ".length)
+      : currentRoot();
+  return join(primary, "uncontainer.json");
+}
+
+function cacheLimit(path: string) {
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  const value = JSON.parse(raw)?.cacheMaxSize;
+  if (value === undefined) return null;
+  const bytes = parseSizeBytes(value);
+  if (bytes === undefined)
+    throw new Error(
+      `cacheMaxSize in ${path} must be a whole size such as 512MiB`,
+    );
+  return bytes;
+}
+
+function snapshots(root: string) {
+  const snapshots = [];
+  for (const distro of distros) {
+    const dir = join(root, distro, "arm64");
+    if (!fileStat(dir)) continue;
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith(".tar.gz")) continue;
+      const path = join(dir, file);
+      const { size, mtimeMs } = statSync(path);
+      snapshots.push({ path, size, mtimeMs, distro, name: file.slice(0, -7) });
+    }
+  }
+  return snapshots.sort(
+    (a, b) => a.mtimeMs - b.mtimeMs || a.path.localeCompare(b.path),
+  );
+}
+
+// Called under the project lock. During replacement, reserve only the new size.
+function trim(
+  root: string,
+  limit: number,
+  replacement?: { path: string; size: number },
+) {
+  const entries = snapshots(root).filter(
+    (entry) => entry.path !== replacement?.path,
+  );
+  let used = entries.reduce(
+    (sum, entry) => sum + entry.size,
+    replacement?.size ?? 0,
+  );
+  for (const entry of entries) {
+    if (used <= limit) break;
+    rmSync(entry.path);
+    used -= entry.size;
+  }
+}
+
+export function projectCacheStats() {
+  const root = projectDirectory();
+  const limitBytes = cacheLimit(cacheConfigPath());
+  const entries = fileStat(root) ? locked(root, () => snapshots(root)) : [];
+  return {
+    retainedBytes: entries.reduce((sum, entry) => sum + entry.size, 0),
+    limitBytes,
+    snapshots: entries.map(({ name, distro, size }) => ({
+      name,
+      distro,
+      bytes: size,
+    })),
+  };
+}
+
 // All worktrees coordinate snapshot replacement and cleanup through this project lock.
 function locked<T>(root: string, op: (db: Database) => T): T {
   const db = new Database(join(root, "publish.sqlite"), { create: true });
@@ -67,7 +152,7 @@ export function cleanProjectCaches() {
   return locked(root, (db) => {
     db.exec(`PRAGMA user_version=${(epoch(db) + 1) % 2147483647}`);
     let count = 0;
-    for (const distro of ["debian", "alpine"]) {
+    for (const distro of distros) {
       const dir = join(root, distro, "arm64");
       if (!fileStat(dir)) continue;
       for (const file of readdirSync(dir)) {
@@ -88,6 +173,9 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
   const root = projectDirectory();
   const dir = join(root, distro, "arm64");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const configPath = cacheConfigPath();
+  const initialLimit = cacheLimit(configPath);
+  if (initialLimit !== null) locked(root, () => trim(root, initialLimit));
   const versions = new Map<string, string | undefined>();
 
   const epochs = new Map<string, number>();
@@ -160,6 +248,11 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
   async function publish(name: string) {
     const path = join(dir, name + ".tar.gz");
     const tmp = join(dir, randomUUID() + ".tmp");
+    const stagingLimit = cacheLimit(configPath);
+    if (stagingLimit === 0) {
+      locked(root, () => trim(root, 0));
+      return;
+    }
     try {
       const child = await vm.spawn(
         "sh",
@@ -173,9 +266,22 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
         { pty: false },
       );
       await child.stdin.close();
+      let bytes = 0;
+      // Drain oversized candidates without filling the host disk with the excess.
+      const archive =
+        stagingLimit === null
+          ? child.stdout
+          : child.stdout.pipeThrough(
+              new TransformStream<Uint8Array, Uint8Array>({
+                transform(chunk, controller) {
+                  bytes += chunk.byteLength;
+                  if (bytes <= stagingLimit) controller.enqueue(chunk);
+                },
+              }),
+            );
       const [end, , err] = await Promise.all([
         child.ended,
-        child.stdout.pipeTo(
+        archive.pipeTo(
           Writable.toWeb(createWriteStream(tmp, { flags: "wx", mode: 0o600 })),
         ),
         new Response(child.stderr).text(),
@@ -185,7 +291,10 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
       // Only the compare-and-rename needs a cross-process lock. A stale writer
       // keeps its private environment but cannot replace a newer snapshot.
       locked(root, (db) => {
+        const limit = cacheLimit(configPath);
+        if (limit !== null) trim(root, limit);
         if (
+          (stagingLimit !== null && bytes > stagingLimit) ||
           epoch(db) !== epochs.get(name) ||
           generation(fileStat(path)) !== versions.get(name)
         )
@@ -195,6 +304,11 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
           spawnSync("cmp", ["-s", tmp, path]).status === 0
         )
           return;
+        if (limit !== null) {
+          const size = statSync(tmp).size;
+          if (size > limit) return;
+          trim(root, limit, { path, size });
+        }
         renameSync(tmp, path);
         versions.set(name, generation(fileStat(path)));
       });

@@ -16,6 +16,12 @@ Pull requests and pushes to `main` run formatting, type checks and integration t
 
 To publish, push a stable version tag of the form `vMAJOR.MINOR.PATCH` on the intended commit. After the same checks pass, the workflow uploads the verified files to a draft and publishes them together on [GitHub Releases](https://github.com/iddar/uncontainer/releases). If an upload fails, rerun the failed jobs to resume the draft. Published releases are left intact.
 
+### Optional Docker image
+
+Use **Actions → Debian Docker image → Run workflow** to build the ARM64 filesystem, boot its Docker daemon and prepare the downloadable image and source assets. See the [image notices](images/debian-docker/NOTICES.md) for the inventory and source archive layout.
+
+The CLI pins the image revision independently of its own version. Publish the matching image release (initial tag `image-debian-docker-v1`) before tagging a CLI release that depends on it. Keep the image release outside GitHub's “Latest” CLI release. Tagged CLI builds boot the public variant with both packaged binaries before publication. Changes to documentation alone require neither an image rebuild nor a version tag.
+
 ## Prepare a release locally
 
 With Python 3.11+, Git, curl and the Bun revision in [sources.json](sources.json), run this from the source repository:

@@ -17,4 +17,6 @@ Alpine’s static BusyBox uses musl. Its [copyright notice](licenses/unkernel/mu
 
 Debian and Alpine guest images are fetched separately on first use. Debian’s package-specific copyright files live under `/usr/share/doc` in the guest. The standalone build embeds the base kernel asset from the unkernel npm package. Upstream's notices also describe optional graphics assets distributed in that npm package.
 
+The optional `debian:docker` download has a separate image release with its package inventory, corresponding sources and checksums. See the [image notices](release/images/debian-docker/NOTICES.md).
+
 Download the source archives from the same release as your executable. [Rebuild and relinking instructions](release/README.md) identify each archive and explain how to substitute modified components.

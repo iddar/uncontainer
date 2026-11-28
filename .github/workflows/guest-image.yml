@@ -1,0 +1,81 @@
+name: Debian Docker image
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["image-debian-docker-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Build and boot the guest image
+        run: |
+          set -euo pipefail
+          out="$PWD/dist/image-v1"
+          mkdir -p "$out"
+          base=$(bun -e 'import {fetchDistro} from "unkernel/node"; console.log(await fetchDistro("debian"))')
+          docker run --rm --platform linux/arm64 \
+            -v "$base:/base.erofs:ro" -v "$out:/out" \
+            -v "$PWD/release/images/debian-docker:/recipe:ro" \
+            -v "$PWD/licenses/unkernel:/licenses:ro" \
+            debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 \
+            sh /recipe/build.sh
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          bun release/images/debian-docker/smoke.ts "$out"
+      - name: Collect corresponding sources and notices
+        run: |
+          set -euo pipefail
+          out="$PWD/dist/image-v1"
+          python3 release/images/debian-docker/sources.py "$out"
+          cp release/images/debian-docker/NOTICES.md "$out/"
+          cd "$out"
+          sha256sum ./* > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debian-docker-release
+          path: dist/image-v1/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency: guest-image-release-${{ github.ref }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: debian-docker-release
+          path: assets
+      - name: Publish the guest image and its sources together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          test "$TAG" = "image-debian-docker-v$(jq -er '.version' debian-docker.json)"
+          sha256sum -c SHA256SUMS
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            test "$draft" = true || { echo "$TAG is already published"; exit 1; }
+          else
+            gh release create "$TAG" --verify-tag --draft --latest=false --title "Debian with Docker ($TAG)" --notes-file NOTICES.md
+          fi
+          gh release upload "$TAG" ./* --clobber
+          gh release edit "$TAG" --draft=false --latest=false

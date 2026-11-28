@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "dist/release-sources"
 LOCK = json.loads((ROOT / "release/sources.json").read_text())
 WEBKIT = LOCK["webkit"]
-SOURCE_FILES = [".agents/skills/uncontainer", "src", "tests", "probes", "benchmarks", "scripts", "release", "licenses",
+SOURCE_FILES = [".agents/skills/uncontainer", ".github/workflows", "src", "tests", "probes", "benchmarks", "scripts", "release", "licenses",
                 "README.md", "CHANGELOG.md", "LICENSE", "THIRD-PARTY.md", "package.json", "bun.lock",
                 "tsconfig.json", "install.sh", ".gitignore", ".prettierignore"]
 

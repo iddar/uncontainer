@@ -1,3 +1,4 @@
+import { ensureDockerImage } from "./variant.js";
 import { describeNetwork } from "./network.js";
 import { Database } from "bun:sqlite";
 import { spawn, spawnSync } from "node:child_process";
@@ -31,6 +32,7 @@ type Status = {
   caches?: string[];
   distro?: Distro;
   cpus?: number;
+  memoryMiB?: number;
   network?: BootOptions["network"];
   uptime?: number;
   rss?: number;
@@ -125,6 +127,7 @@ async function listSessions(db: Database, json: boolean) {
       network: describeNetwork(status.network ?? "none"),
       uptimeSeconds: status.uptime ?? null,
       rssBytes: status.rss ?? null,
+      memoryMiB: status.memoryMiB ?? null,
       forwards: status.forwards,
     });
   }
@@ -137,8 +140,10 @@ async function listSessions(db: Database, json: boolean) {
     [
       "ID",
       "BRANCH",
+      "DISTRO",
       "UPTIME",
-      "RSS",
+      "HOST RSS",
+      "GUEST RAM",
       "vCPU",
       "NETWORK",
       "PORTS (HOST→GUEST)",
@@ -150,8 +155,10 @@ async function listSessions(db: Database, json: boolean) {
     rows.push([
       s.id,
       s.branch ?? "—",
+      s.distro,
       duration(s.uptimeSeconds ?? undefined),
       s.rssBytes === null ? "—" : `${Math.round(s.rssBytes / 2 ** 20)} MiB`,
+      s.memoryMiB === null ? "—" : `${s.memoryMiB} MiB`,
       String(s.cpus),
       rules ? `allow ${rules}` : s.network.mode,
       s.forwards.map((p) => `${p.host}→${p.guest}`).join(", ") || "—",
@@ -260,6 +267,11 @@ async function live(
         "This session is already open with a different network policy. Close and reopen it to change outbound access.",
       );
     }
+    if (
+      requested.memoryMiB !== undefined &&
+      requested.memoryMiB !== active.memoryMiB
+    )
+      throw new Error("Close and reopen the session to change --memory.");
     if (requested.cpus !== undefined && requested.cpus !== (active.cpus ?? 1)) {
       throw new Error(
         `This session has ${active.cpus ?? 1} vCPU(s). Close and reopen it to change --cpus.`,
@@ -269,7 +281,9 @@ async function live(
       requested.forwards?.some(
         (port) =>
           !active.forwards.some(
-            (p) => p.host === port.host && p.guest === port.guest,
+            (p) =>
+              (port.host === 0 || p.host === port.host) &&
+              p.guest === port.guest,
           ),
       )
     ) {
@@ -302,8 +316,10 @@ async function worker(
     caches = [],
     forwards = [],
     cpus = 1,
+    memoryMiB,
     network = "none",
     distro = defaultDistro,
+    dockerImagePath,
     profile,
   }: BootOptions,
 ) {
@@ -325,7 +341,8 @@ async function worker(
             rootId,
             uptime: process.uptime(),
             rss: process.memoryUsage.rss(),
-            forwards,
+            memoryMiB: tree.memoryMiB,
+            forwards: tree.forwards,
             caches,
             profile,
             distro,
@@ -385,11 +402,17 @@ async function worker(
       console.log("EXISTS");
       return;
     }
-    ready = openWorktree({ caches, forwards, cpus, network, distro }).then(
-      (value) => {
-        tree = value;
-      },
-    );
+    ready = openWorktree({
+      caches,
+      forwards,
+      cpus,
+      memoryMiB,
+      network,
+      distro,
+      dockerImagePath,
+    }).then((value) => {
+      tree = value;
+    });
     await ready;
     for (const sig of ["SIGTERM", "SIGINT"])
       process.once(sig, () => void shutdown());
@@ -430,6 +453,7 @@ export async function session(
   action: string,
   args: string[],
   options: BootOptions = {},
+  yes = false,
 ) {
   const db = registry();
   try {
@@ -469,14 +493,22 @@ export async function session(
             )
             .get(root);
     let row = find();
-    if (!row || !(await live(db, row, options))) {
+    let active = row && (await live(db, row, options));
+    if (!row || !active) {
       if (action !== "open") throw new Error("No active session found");
-      await start(root, options);
+      // A detached worker has no terminal. Resolve optional downloads before spawning it.
+      const dockerImagePath =
+        options.distro === "debian:docker"
+          ? await ensureDockerImage(yes)
+          : undefined;
+      await start(root, { ...options, dockerImagePath });
       row = find();
-      if (!row || !(await live(db, row, options)))
-        throw new Error("Session ended during startup");
+      active = row && (await live(db, row, options));
+      if (!row || !active) throw new Error("Session ended during startup");
     }
     if (action === "open") {
+      for (const port of active.forwards)
+        console.error(`127.0.0.1:${port.host} -> guest:${port.guest}`);
       console.log(row.id + "\t" + root);
       return 0;
     }

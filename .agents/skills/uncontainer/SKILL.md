@@ -26,7 +26,11 @@ When a profile lists `caches`, successful foreground commands save those named g
 
 When the CLI supports `--distro`, select Alpine for musl workloads with `--distro alpine` on `run` or `session open`. Debian is the default.
 
+For Docker workloads, choose `--distro debian:docker` if the CLI advertises it. Use `--yes` for a noninteractive first download when the user has authorized it. A valid cached image works offline. Run `docker version` and `docker compose version` inside the guest to check readiness.
+
 For parallel builds, check `uncontainer --help` for `--cpus N`. When available, pass it to `run` or `session open` at boot, for example `uncontainer run --cpus 4 -- make -j4`. A new guest defaults to one vCPU.
+
+If the CLI advertises `--memory`, set guest RAM at boot with a value such as `512MiB` or `1GiB`. Read `memoryMiB` and `rssBytes` in `session list --json` for guest capacity and host resident usage.
 
 ## Reuse state across commands
 
@@ -43,7 +47,7 @@ Record the ID printed by `open`. Opening the same worktree reuses its session. A
 
 Later host edits enter a fresh `run` immediately. To refresh a persistent session, first account for any guest-only changes and services, then close and reopen it. Closing discards its guest state.
 
-For a service, request the port when opening the session, for example `uncontainer session open --forward 8080:3000`. Start the service on guest port 3000 and connect from the host at `127.0.0.1:8080`. Pick distinct host ports for concurrent worktrees.
+For a service, request the port when opening the session, for example `uncontainer session open --forward 8080:3000`. Start the service on guest port 3000 and connect from the host at `127.0.0.1:8080`. If the CLI advertises `--publish`, use `--publish 3000` for concurrent worktrees and read the assigned host port from `session list --json`.
 
 ## Release resources
 

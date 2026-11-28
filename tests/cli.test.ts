@@ -139,7 +139,12 @@ test("profiles resolve from the worktree root and sessions retain their effectiv
       config,
       JSON.stringify({
         profiles: {
-          deps: { distro: "alpine", cpus: 2, allow: ["192.0.2.1:443"] },
+          deps: {
+            distro: "alpine",
+            cpus: 2,
+            memory: "512MiB",
+            allow: ["192.0.2.1:443"],
+          },
           other: { network: "full" },
           invalid: { network: "full", allow: [] },
         },
@@ -173,11 +178,32 @@ test("profiles resolve from the worktree root and sessions retain their effectiv
     ).toBe("debian\nready");
     expect(cli(app, "run", ...inspect).stdout).toBe("debian\nready");
     expect(cli(app, "run", "--distro", "bogus", ...inspect).code).toBe(2);
+    for (const size of ["0MiB", "8GiB", "256MB", "128.5MiB"]) {
+      expect(cli(app, "run", "--memory", size, "--", "true").code).toBe(2);
+    }
+    const mem = cli(
+      app,
+      "run",
+      "--profile",
+      "deps",
+      "--memory",
+      "256MiB",
+      "--",
+      "cat",
+      "/proc/meminfo",
+    );
+    expect(mem.code).toBe(0);
+    const totalKiB = Number(mem.stdout.match(/MemTotal:\s+(\d+)/)?.[1]);
+    expect(totalKiB).toBeGreaterThan(128 * 1024);
+    expect(totalKiB).toBeLessThanOrEqual(256 * 1024);
     const opened = cli(app, "session", "open", "--profile", "deps");
     expect(opened.code).toBe(0);
     id = opened.stdout.split("\t")[0];
     expect(cli(app, "session", "open", "--profile", "deps").stdout).toBe(
       opened.stdout,
+    );
+    expect(cli(app, "session", "open", "--memory", "256MiB").stderr).toContain(
+      "change --memory",
     );
     expect(cli(app, "session", "open", "--profile", "other").code).not.toBe(0);
     await writeFile(
@@ -207,6 +233,7 @@ test("profiles resolve from the worktree root and sessions retain their effectiv
     ) as { id: string }[];
     expect(sessions.find((s) => s.id === id)).toMatchObject({
       profile: "deps",
+      memoryMiB: 512,
       distro: "alpine",
       cpus: 2,
       network: { mode: "allow", allow: [{ host: "192.0.2.1", port: 443 }] },
@@ -234,7 +261,7 @@ test("profile discovery from a nested directory reports validated boot settings"
       JSON.stringify({
         profiles: {
           minimal: {},
-          full: { distro: "alpine", cpus: 3, network: "full" },
+          full: { distro: "alpine", cpus: 3, memory: "1GiB", network: "full" },
           allow: { allow: ["Wheel.Example:0443", "wheel.example:443"] },
         },
       }),
@@ -254,6 +281,7 @@ test("profile discovery from a nested directory reports validated boot settings"
       {
         distro: "alpine",
         name: "full",
+        memoryMiB: 1024,
         cpus: 3,
         network: { mode: "full", allow: [] },
       },
@@ -377,3 +405,31 @@ test("only opted-in worktrees of the same repo and distro reuse a named cache", 
     await rm(dir, { recursive: true, force: true });
   }
 }, 130_000);
+
+test("automatic publication survives reopen and reserves the host port until close", async () => {
+  const root = await mkdtemp(join(tmpdir(), "uncontainer-ports-"));
+  const other = await mkdtemp(join(tmpdir(), "uncontainer-ports-"));
+  try {
+    const opened = cli(root, "session", "open", "--publish", "8080");
+    expect(opened.code).toBe(0);
+    const port = Number(
+      opened.stderr.match(/127\.0\.0\.1:(\d+) -> guest:8080/)?.[1],
+    );
+    expect(port).toBeGreaterThan(0);
+    expect(cli(root, "session", "open", "--publish", "8080")).toEqual(opened);
+    const rows = JSON.parse(cli(root, "session", "list", "--json").stdout);
+    expect(
+      rows.find((row: { id: string }) => opened.stdout.startsWith(row.id))
+        .forwards,
+    ).toEqual([{ host: port, guest: 8080 }]);
+    const fixed = port + ":8080";
+    expect(cli(other, "session", "open", "--publish", fixed).code).toBe(1);
+    expect(cli(root, "session", "close").code).toBe(0);
+    expect(cli(other, "session", "open", "--forward", fixed).code).toBe(0);
+  } finally {
+    for (const dir of [root, other]) {
+      cli(dir, "session", "close");
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+}, 120_000);
