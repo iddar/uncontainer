@@ -143,4 +143,14 @@ jobs:
 
   registry:
     needs: publish
-    uses: ./.github/workflows/registry.yml
+    runs-on: ubuntu-latest
+    environment: site-production
+    concurrency:
+      group: uncontainer-registry-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/deploy-registry
+        with:
+          cloudflare-token: ${{ secrets.CLOUDFLARE_REGISTRY_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
