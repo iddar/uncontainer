@@ -1,0 +1,37 @@
+# Release materials
+
+A release contains one executable archive per host target, shared source archives and `SHA256SUMS`. Each executable archive includes uncontainer's MIT license and the third-party notices. Keep the source files available beside both executable downloads.
+
+## Prepare a release
+
+With Python 3.11+, Git, curl and the Bun revision in [sources.json](sources.json), run this from the source repository:
+
+```sh
+python3 scripts/package-release.py
+cd dist/release
+shasum -a 256 -c SHA256SUMS
+```
+
+Publish the files in this directory together. The command prepares local files only. Use `--output <new-directory>` to prepare another set; `dist/release-sources/` caches large inputs. Use `--webkit-checkout <path>` to reuse a Git checkout containing the pinned WebKit commit. When updating Bun or unkernel, update the source pins and notices to match the binaries.
+
+## Rebuild the executable
+
+Extract `uncontainer-source.tar.gz`, enter `uncontainer/` and run `bun install --frozen-lockfile`. The source archive includes the CLI, build commands and lockfile used for both targets. To compile, use the target and output flags documented in the project README. Source archive URLs and hashes are recorded in [sources.json](sources.json). The SHA-256 of the WebKit archive produced from the pinned commit is in the release's `SHA256SUMS`.
+
+## Rebuild Bun with modified JavaScriptCore or TinyCC
+
+1. Extract `bun.tar.gz`. Inside its source directory, extract `webkit.tar.gz` to `vendor/WebKit`, stripping the archive's first path component. The archive contains WebKit's source, build configuration, libraries and tools. The root-level layout and JavaScript test collections are omitted.
+2. Follow the prerequisites in the pinned Bun source. Edit JavaScriptCore in `vendor/WebKit/Source/JavaScriptCore`, then run `bun run build:local` as described in Bun's [relinking instructions](../licenses/bun/LICENSE.md). The TinyCC compiler rule and patch live under `scripts/build/deps/tinycc.ts` and `patches/tinycc/` in the Bun archive. The corresponding TinyCC source is included separately.
+3. From the uncontainer source directory, supply your rebuilt Bun executable for the same target when compiling the application. For example, for macOS ARM64:
+
+```sh
+bun run build:bin --target=bun-darwin-arm64 \
+  --compile-executable-path=/absolute/path/to/rebuilt/bun \
+  --outfile dist/uncontainer-darwin-arm64
+```
+
+## Rebuild the kernel and initial RAM filesystem
+
+The unkernel source archive includes `kernel/build.sh`, `kernel/patches/linux/`, the guest tools, initramfs sources, compiler patches and the upstream release workflow. Its Linux base is commit `7595a62d45ee1a2297eafa5f2ef5d0a45142d84d` (v7.3.4). The separate Linux archive supplies the unpatched source. For BusyBox, use Alpine's `main/busybox/APKBUILD`, patches and configuration at aports commit `c3ef5d10e6ef6528852c51f0564963e2f8c1be19` with the supplied 1.37.0 upstream source. This aports revision is recorded in the pinned Alpine package's metadata.
+
+Follow the pinned unkernel README and `.github/workflows/release.yml` on Linux for the build prerequisites and release settings, including `KW_RELEASE=1`. The resulting asset is `vendor/build/bundle/unkernel.wasm`. To use your own build, copy that file over `node_modules/unkernel/dist/unkernel.wasm` in the uncontainer source checkout after installing dependencies, then run the standard `build:bin` command. The release packager checks the original kernel digest when preparing official artifacts.

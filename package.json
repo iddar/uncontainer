@@ -1,0 +1,27 @@
+{
+  "name": "uncontainer",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "bun@1.4.4",
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "bin": {
+    "uncontainer": "./src/cli.ts"
+  },
+  "scripts": {
+    "cli": "bun src/cli.ts",
+    "probe": "bun probes/probe.mjs",
+    "probe:node": "node --experimental-wasm-jspi probes/probe.mjs",
+    "probe:services": "bun probes/probe-services.ts",
+    "build": "bun build src/*.ts --target=bun --no-bundle --entry-naming '[name].js' --outdir dist",
+    "build:bin": "bun build src/cli.ts --compile --asset=node_modules/unkernel/dist/unkernel.wasm"
+  },
+  "dependencies": {
+    "unkernel": "0.2.0-261127-3b71fa5"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "bunRevision": "1.4.4+38afee6c8",
+  "unkernelVersion": "0.2.0-261127-3b71fa5",
+  "kernelSHA256": "a392c07118118e1ba608197a76be87281f9e8ca3e4d5c9a691c787787b02147d",
+  "archives": [
+    {
+      "file": "bun.tar.gz",
+      "url": "https://codeload.github.com/oven-sh/bun/tar.gz/38afee6c84fcf48c0edb2466aa4b27d287a59c30",
+      "sha256": "64c0d268a6fa9f5e6e5ac40761dacb6b0825b2092f02cd07d772a9018f39e520"
+    },
+    {
+      "file": "unkernel.tar.gz",
+      "url": "https://codeload.github.com/pithings/unkernel/tar.gz/3b71fa5637821e8db851a5cd63a7899c9eefe0c3",
+      "sha256": "84798f7873e3d7befb871cfb32901e4503588de383db3900bd6a7d48dfca2e65"
+    },
+    {
+      "file": "linux.tar.xz",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.4.tar.xz",
+      "sha256": "b11b6df8295e8e991ff040b71aaa4994a8b55caa23b6b092907f195b5840fd1f"
+    },
+    {
+      "file": "busybox.tar.bz2",
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.24/busybox-1.37.0.tar.bz2",
+      "sha256": "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4"
+    },
+    {
+      "file": "alpine-aports.tar.gz",
+      "url": "https://codeload.github.com/alpinelinux/aports/tar.gz/c3ef5d10e6ef6528852c51f0564963e2f8c1be19",
+      "sha256": "999dd05169449b1df3b0e22f45aed9fadeb6509dbc79931ce8af3a4184c76a05"
+    },
+    {
+      "file": "tinycc.tar.gz",
+      "url": "https://codeload.github.com/oven-sh/tinycc/tar.gz/05f0fafaa3be31e31d7b4b5c17dc60f62c991171",
+      "sha256": "50750680312923a59fdd36ae41f7091d8e35e51909d0e0b25b0b33ea9534bc08"
+    },
+    {
+      "file": "musl.tar.gz",
+      "url": "https://musl.libc.org/releases/musl-1.2.5.tar.gz",
+      "sha256": "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
+    }
+  ],
+  "webkit": {
+    "url": "https://github.com/oven-sh/WebKit.git",
+    "commit": "d6375c72affe0f70222cdcb45012b10f0bf3a9d5",
+    "directories": [
+      "Source",
+      "Tools",
+      "Configurations",
+      "WebKitLibraries",
+      "scripts",
+      "icu",
+      "macos-cross",
+      "resources",
+      "metadata"
+    ]
+  }
+}
