@@ -67,7 +67,7 @@ pages.install = {
 <ul><li>macOS ARM64, or Linux ARM64 with glibc.</li><li><code>tar</code> on the host. Git enables worktree and branch detection.</li><li>Network access on the host the first time each guest image is used.</li><li>Optional: <code>mkcert</code> for <a href="/docs/guides/https/">local HTTPS</a>.</li></ul>
 ${h2("install-cli", "Install the CLI")}
 ${block("curl -fsSL https://uncontainer.dev/install | sh")}
-<p>The installer verifies the release archive against its SHA-256 checksum and installs <code>uncontainer</code> in <code>~/.local/bin</code>. Add that directory to your <code>PATH</code> if your shell doesn’t already include it. For manual downloads, use <a href="/releases">GitHub Releases</a>.</p>
+<p>The installer verifies the release archive against its SHA-256 checksum and installs <code>uncontainer</code> in <code>~/.local/bin</code>. Add that directory to your <code>PATH</code> if your shell doesn’t already include it. For manual downloads, use <a href="/releases">GitHub Releases</a>. To upgrade later, run <code>uncontainer update</code>; see <a href="/docs/update/">Update</a>.</p>
 ${h2("first-run", "Check the install")}
 ${block("uncontainer run -- uname -m")}<samp>aarch64</samp>
 <p>The first run downloads the Debian guest image and caches it. Later runs start from the cache, offline included. Alpine and the optional <code>debian:docker</code> image are downloaded the first time you select them.</p>
@@ -79,6 +79,34 @@ ${block("npx skills add iddar/uncontainer --skill uncontainer -a codex claude-co
 ${note("<strong>Agent sandboxes.</strong> Persistent sessions need the agent’s sandbox to allow writes to the session registry and listening on a local Unix socket. A read-only sandbox can still pass a one-off <code>run</code> with a cached image, but cannot open sessions.")}
 ${h2("build-from-source", "Build from source")}
 <p>To build or contribute, see the <a href="${github}/blob/main/release/BUILD.md">build guide ↗</a>.</p>`,
+};
+
+pages.update = {
+  path: "/docs/update/",
+  label: "Update",
+  title: "Update unContainer",
+  lead: "Preview what would download, then update the CLI and the guest images you use in one step. Every file is checked before it replaces anything.",
+  body: () => `${h2("check", "See what would change")}
+${block("uncontainer --version", "uncontainer update --check")}
+<p><code>--check</code> lists each component that would change, such as <code>CLI v0.4.0 → v0.5.0</code> or a new <code>debian:docker</code> revision, with its download size and the total. Components already current are listed as installed. Nothing is downloaded.</p>
+${h2("apply", "Update")}
+${block("uncontainer update")}
+<p>Shows the same plan and asks before applying it. Pass <code>--yes</code> to skip the prompt; it is required when there is no terminal, as in CI or an agent.</p>
+${block("uncontainer update --yes")}
+<p>Without a scope, <code>update</code> covers the CLI and every guest image you already have cached. Narrow it to one part:</p>
+${block("uncontainer update cli", "uncontainer update image alpine", "uncontainer update image debian:docker")}
+${h2("pin", "Pin or roll back")}
+<p>Select an exact CLI release or <code>debian:docker</code> revision with <code>--to</code>. Older releases are accepted, so this also rolls back.</p>
+${block("uncontainer update cli --to v0.3.0", "uncontainer update image debian:docker --to v1")}
+${h2("images", "Guest images follow the kernel")}
+<p>Each CLI release boots one unKernel, and each guest image is built for one unKernel. When an update moves the CLI to a different unKernel, it prepares matching images for the distros you have cached in the same step, so the next run doesn’t stop to download. Images you haven’t used are still fetched on first use.</p>
+${h2("verification", "How downloads are checked")}
+<ol><li><strong>Metadata.</strong> The CLI reads release metadata from the <a href="https://registry.uncontainer.dev/">unContainer registry</a>: the stable release, or the tag you pass with <code>--to</code>.</li>
+<li><strong>Source.</strong> Each download URL must be the exact GitHub Releases address for that tag. Anything else is rejected, along with a size or SHA-256 that isn’t well formed.</li>
+<li><strong>Bytes.</strong> Files download to a staging directory and must match the expected size and SHA-256 before anything is extracted.</li>
+<li><strong>Swap.</strong> The new binary replaces the old one with a single rename, and only if the installed binary didn’t change in the meantime. A new image revision is activated together with the CLI.</li></ol>
+${note("<strong>Source checkouts.</strong> Updating the CLI replaces the standalone binary that the installer put in place. Running from a source checkout with <code>bun</code>, <code>update --check</code> still shows the plan, but applying a CLI update fails: pull and rebuild instead.")}
+<p>The registry lists every release and image with its checksums, and exposes them as static JSON at <a href="https://registry.uncontainer.dev/v1/index.json">/v1/index.json</a>.</p>`,
 };
 
 const worktreeSteps = [
@@ -522,7 +550,13 @@ ${block("uncontainer profile list --json")}
 <p>Reads <code>uncontainer.json</code> without starting a guest.</p>
 ${h2("cache", "<code>uncontainer cache</code>")}
 ${block("uncontainer cache stats [--json]", "uncontainer cache clean")}
-<p><code>stats</code> reports retained bytes, the limit and each snapshot. <code>clean</code> removes all saved caches of the project.</p>`,
+<p><code>stats</code> reports retained bytes, the limit and each snapshot. <code>clean</code> removes all saved caches of the project.</p>
+${h2("update", "<code>uncontainer update</code>")}
+${block("uncontainer update [--check] [--yes]", "uncontainer update cli [--to TAG] [--check] [--yes]", "uncontainer update image DISTRO [--to vN] [--check] [--yes]")}
+<p>Updates the CLI and cached guest images from the release registry. <code>--check</code> prints the download plan without applying it. <code>--yes</code> applies without prompting and is required without a terminal. <code>DISTRO</code> is <code>debian</code>, <code>alpine</code> or <code>debian:docker</code>; <code>--to vN</code> applies to <code>debian:docker</code> only. See <a href="/docs/update/">Update</a>.</p>
+${h2("version-help", "<code>--version</code> and <code>--help</code>")}
+${block("uncontainer --version", "uncontainer session --help")}
+<p><code>--version</code> prints the release tag. <code>--help</code> or <code>-h</code> works at every command level and lists its options and examples.</p>`,
 };
 
 pages.config = {
@@ -673,7 +707,7 @@ ${table(
 };
 
 const sections = [
-  ["Get started", ["overview", "install"]],
+  ["Get started", ["overview", "install", "update"]],
   ["Guides", ["worktrees", "agents", "caches", "docker", "https"]],
   ["Concepts", ["sessions", "storage", "network"]],
   ["Reference", ["cli", "config", "json"]],

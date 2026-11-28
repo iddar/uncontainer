@@ -16,6 +16,19 @@ The default guest is Debian ARM64. Starting with v0.2.0, both host platforms als
 
 On the first Alpine boot, the host prepares and caches a read-only image with `zstd` using pinned, checksum-verified Alpine packages. The build runs in a disposable guest without host administrator privileges. Later boots reuse the image offline. If the package mirror is unavailable and only the original image is cached, the CLI can use that image with host-side decoding.
 
+## Updates
+
+Run `uncontainer update --check` to see available changes and download sizes.
+Run `uncontainer update` to apply them, or pass `--yes` in CI. The standalone
+CLI checks registry.uncontainer.dev and downloads verified assets from GitHub
+Releases. A combined update prepares images already cached for the current
+kernel for use with the target CLI. Open guest sessions keep running.
+
+Use `update cli --to vX.Y.Z` for a particular release and
+`update image debian:docker --to vN` for a compatible Docker image revision.
+Debian and Alpine follow the bundled unKernel version. Use `update image alpine`
+or `update image debian` to download one explicitly.
+
 ## Run a one-off check
 
 From the project directory you want to test:

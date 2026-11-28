@@ -8,15 +8,106 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import kernel from "unkernel/package.json";
 
-const tag = "image-debian-docker-v1";
 const image = "debian-docker.erofs";
 const manifestName = "debian-docker.json";
-const upstream =
-  "https://github.com/iddar/uncontainer/releases/download/" + tag;
+const images = join(
+  process.env.XDG_CACHE_HOME || join(homedir(), ".cache"),
+  "uncontainer",
+  "images",
+);
+
+export type ImageRevision = {
+  version: string;
+  unkernelVersion: string;
+  size: number;
+  sha256: string;
+};
+
+function location(revision: string) {
+  if (!/^[1-9]\d*$/.test(revision)) throw new Error("Invalid image revision");
+  const tag = "image-debian-docker-v" + revision;
+  const base = (
+    process.env.UNCONTAINER_IMAGE_RELEASE_URL ||
+    "https://github.com/iddar/uncontainer/releases/download/" + tag
+  ).replace(/\/+$/, "");
+  const origin = createHash("sha256").update(base).digest("hex").slice(0, 16);
+  return { base, dir: join(images, tag, origin) };
+}
+
+async function selected(kernelVersion: string) {
+  const path = join(images, "active.sqlite");
+  if (!(await Bun.file(path).exists())) return "1";
+  const db = new Database(path, { readonly: true });
+  try {
+    db.exec("PRAGMA busy_timeout=5000");
+    // A concurrent first update may still be creating the schema.
+    if (
+      !db
+        .query(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='selected'",
+        )
+        .get()
+    )
+      return "1";
+    return (
+      db
+        .query<{ revision: string }, [string]>(
+          "SELECT revision FROM selected WHERE kernel = ?",
+        )
+        .get(kernelVersion)?.revision ?? "1"
+    );
+  } finally {
+    db.close();
+  }
+}
+
+export async function installedDockerRevision(kernelVersion: string) {
+  const revision = await selected(kernelVersion);
+  const { dir } = location(revision);
+  try {
+    const manifest = JSON.parse(
+      await readFile(join(dir, manifestName), "utf8"),
+    );
+    if (
+      validManifest(manifest, revision, kernelVersion) &&
+      (await stat(join(dir, image))).size === manifest.size
+    )
+      return revision;
+  } catch (error) {
+    if (
+      !(error instanceof SyntaxError) &&
+      (error as NodeJS.ErrnoException).code !== "ENOENT"
+    )
+      throw error;
+  }
+}
+
+// Keep the image selection and executable switch in one short transaction.
+// Images have already been verified and staged by the time this runs.
+export function activateDockerRevision(
+  revision: ImageRevision,
+  installCli: () => void,
+) {
+  const db = new Database(join(images, "active.sqlite"), { create: true });
+  try {
+    db.exec("PRAGMA busy_timeout=5000");
+    db.transaction(() => {
+      db.exec(
+        "CREATE TABLE IF NOT EXISTS selected (kernel TEXT PRIMARY KEY, revision TEXT NOT NULL)",
+      );
+      db.query(
+        "INSERT OR REPLACE INTO selected (kernel, revision) VALUES (?, ?)",
+      ).run(revision.unkernelVersion, revision.version);
+      installCli();
+    }).immediate();
+  } finally {
+    db.close();
+  }
+}
 
 type Manifest = {
   variant: "debian:docker";
-  version: "1";
+  version: string;
   unkernelVersion: string;
   file: string;
   size: number;
@@ -25,13 +116,17 @@ type Manifest = {
   composeVersion: string;
 };
 
-function validManifest(value: unknown): value is Manifest {
+function validManifest(
+  value: unknown,
+  revision: string,
+  kernelVersion: string,
+): value is Manifest {
   if (typeof value !== "object" || value === null) return false;
   const m = value as Partial<Manifest>;
   return (
     m.variant === "debian:docker" &&
-    m.version === "1" &&
-    m.unkernelVersion === kernel.version &&
+    m.version === revision &&
+    m.unkernelVersion === kernelVersion &&
     m.file === image &&
     typeof m.size === "number" &&
     Number.isSafeInteger(m.size) &&
@@ -43,12 +138,23 @@ function validManifest(value: unknown): value is Manifest {
   );
 }
 
-async function cached(dir: string) {
+async function cached(
+  dir: string,
+  revision: string,
+  kernelVersion: string,
+  expected?: ImageRevision,
+) {
   try {
     const manifest: unknown = JSON.parse(
       await readFile(join(dir, manifestName), "utf8"),
     );
-    if (!validManifest(manifest)) return false;
+    if (
+      !validManifest(manifest, revision, kernelVersion) ||
+      (expected &&
+        (manifest.sha256 !== expected.sha256 ||
+          manifest.size !== expected.size))
+    )
+      return false;
     const path = join(dir, image);
     if ((await stat(path)).size !== manifest.size) return false;
     const hash = createHash("sha256");
@@ -65,7 +171,7 @@ async function cached(dir: string) {
 }
 
 function confirm(size: number, base: string) {
-  const source = base === upstream ? "GitHub Releases" : new URL(base).origin;
+  const source = new URL(base).origin;
   process.stderr.write(
     `debian:docker needs to download a ${(size / 2 ** 20).toFixed(1)} MiB image from ${source}.\n` +
       "It will be cached on this machine and shared across worktrees.\n\nDownload now? [Y/n] ",
@@ -105,21 +211,15 @@ async function lock(db: Database) {
   }
 }
 
-export async function ensureDockerImage(yes = false): Promise<string> {
-  const base = (process.env.UNCONTAINER_IMAGE_RELEASE_URL || upstream).replace(
-    /\/+$/,
-    "",
-  );
-  const origin = createHash("sha256").update(base).digest("hex").slice(0, 16);
-  const dir = join(
-    process.env.XDG_CACHE_HOME || join(homedir(), ".cache"),
-    "uncontainer",
-    "images",
-    tag,
-    origin,
-  );
+export async function ensureDockerImage(
+  yes = false,
+  expected?: ImageRevision,
+): Promise<string> {
+  const kernelVersion = expected?.unkernelVersion ?? kernel.version;
+  const revision = expected?.version ?? (await selected(kernelVersion));
+  const { base, dir } = location(revision);
   const path = join(dir, image);
-  if (await cached(dir)) return path;
+  if (await cached(dir, revision, kernelVersion, expected)) return path;
 
   if (!yes && (!process.stdin.isTTY || !process.stderr.isTTY))
     throw new Error(
@@ -127,9 +227,13 @@ export async function ensureDockerImage(yes = false): Promise<string> {
     );
 
   const manifest: unknown = await (await asset(base, manifestName)).json();
-  if (!validManifest(manifest))
+  if (
+    !validManifest(manifest, revision, kernelVersion) ||
+    (expected &&
+      (manifest.sha256 !== expected.sha256 || manifest.size !== expected.size))
+  )
     throw new Error(
-      `Invalid or incompatible debian:docker manifest (expected unKernel ${kernel.version}).`,
+      `Invalid or incompatible debian:docker manifest (expected unKernel ${kernelVersion}).`,
     );
   if (!yes) confirm(manifest.size, base);
 
@@ -139,7 +243,7 @@ export async function ensureDockerImage(yes = false): Promise<string> {
   const metadata = join(dir, manifestName);
   try {
     await lock(db);
-    if (await cached(dir)) return path;
+    if (await cached(dir, revision, kernelVersion, expected)) return path;
     const response = await asset(base, image);
     if (!response.body)
       throw new Error("Image download returned an empty response.");

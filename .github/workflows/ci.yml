@@ -140,3 +140,7 @@ jobs:
           fi
           gh release upload "$TAG" ./* --clobber
           gh release edit "$TAG" --draft=false --notes-file "$RUNNER_TEMP/release-notes.md"
+
+  registry:
+    needs: publish
+    uses: ./.github/workflows/registry.yml

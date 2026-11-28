@@ -18,9 +18,51 @@ function cli(cwd: string, ...args: string[]) {
   };
 }
 
+test("help works at every command level before dispatch", () => {
+  for (const topic of [
+    "",
+    "run",
+    "session",
+    "session open",
+    "session exec",
+    "session list",
+    "session close",
+    "session prune",
+    "profile",
+    "profile list",
+    "cache",
+    "cache stats",
+    "cache clean",
+    "https",
+    "https enable",
+    "https disable",
+    "https proxy",
+    "update",
+    "update cli",
+    "update image",
+  ]) {
+    const args = topic ? topic.split(" ") : [];
+    const result = cli(tmpdir(), ...args, "--help");
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(result.stdout.split("\n")[0]).toBe(
+      ["uncontainer", ...args].join(" "),
+    );
+    expect(result.stdout).toContain("Examples\n");
+    expect(Bun.stripANSI(result.stdout)).toBe(result.stdout);
+  }
+  expect(cli(tmpdir(), "run", "-h").stdout).toContain("--publish");
+  expect(cli(tmpdir(), "--version").stdout).toMatch(
+    /^uncontainer (dev|v[0-9][^\s]*)\n$/,
+  );
+});
+
 test("run forwards output and exit status and preserves the checkout", async () => {
   const root = await mkdtemp(join(tmpdir(), "uncontainer-ci-"));
   try {
+    expect(cli(root, "run", "--", "echo", "--help", "--version").stdout).toBe(
+      "--help --version\n",
+    );
     expect(cli(root, "run", "--", "nproc").stdout).toBe("1\n");
     expect(cli(root, "run", "--cpus", "4", "--", "nproc").stdout).toBe("4\n");
     for (const value of ["0", "-1", "1.5", "17", "abc"]) {

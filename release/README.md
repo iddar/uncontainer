@@ -20,7 +20,25 @@ To publish, push a stable version tag of the form `vMAJOR.MINOR.PATCH` on the in
 
 Use **Actions → Debian Docker image → Run workflow** to build the ARM64 filesystem, boot its Docker daemon and prepare the downloadable image and source assets. See the [image notices](images/debian-docker/NOTICES.md) for the inventory and source archive layout.
 
-The CLI pins the image revision independently of its own version. Publish the matching image release (initial tag `image-debian-docker-v1`) before tagging a CLI release that depends on it. Keep the image release outside GitHub's “Latest” CLI release. Tagged CLI builds boot the public variant with both packaged binaries before publication. Changes to documentation alone require neither an image rebuild nor a version tag.
+The CLI has a default image revision and remembers updates per unKernel version. Publish the matching image release (initial tag `image-debian-docker-v1`) before tagging a CLI release that depends on it. Keep the image release outside GitHub's “Latest” CLI release. Tagged CLI builds boot the public variant with both packaged binaries before publication. Changes to documentation alone require neither an image rebuild nor a version tag.
+
+## Update registry
+
+The `images` map in `/v1/index.json` links to catalogs for Debian, Alpine and
+Debian with Docker. Base images come from the unKernel releases pinned by the
+published CLI versions. The catalog checks each upstream manifest against the
+GitHub asset size and SHA-256. Image entries include the guest architecture,
+filesystem format, description, download size in bytes and release URL.
+`assetCreatedAt` is the UTC time GitHub created the uploaded asset.
+`publishedAt` is the release publication time. The filesystem build time is
+unknown. Debian and Alpine also carry the upstream image ID, ABI and base ID.
+The Docker variant carries its revision and Engine and Compose versions.
+
+Publishing a CLI or Docker image release triggers the registry workflow. It
+rebuilds the static catalog from public GitHub Releases and deploys it on
+Cloudflare using the existing site-production environment. To retry a deploy,
+run the Publish update registry workflow. To preview locally, authenticate
+`gh`, run `python3 registry/build.py` and inspect `registry/dist/v1/`.
 
 ## Prepare a release locally
 
