@@ -24,6 +24,16 @@ The CLI has a default image revision and remembers updates per unKernel version.
 
 ## Update registry
 
+The `images` map in `/v1/index.json` links to catalogs for Debian, Alpine and
+Debian with Docker. Base images come from the unKernel releases pinned by the
+published CLI versions. The catalog checks each upstream manifest against the
+GitHub asset size and SHA-256. Image entries include the guest architecture,
+filesystem format, description, download size in bytes and release URL.
+`assetCreatedAt` is the UTC time GitHub created the uploaded asset.
+`publishedAt` is the release publication time. The filesystem build time is
+unknown. Debian and Alpine also carry the upstream image ID, ABI and base ID.
+The Docker variant carries its revision and Engine and Compose versions.
+
 Publishing a CLI or Docker image release triggers the registry workflow. It
 rebuilds the static catalog from public GitHub Releases and deploys it on
 Cloudflare using the existing site-production environment. To retry a deploy,

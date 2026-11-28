@@ -16,6 +16,9 @@ const releases = Object.values(index.cli.releases).map((path) =>
   read(path.slice(1)),
 );
 const docker = read("v1/images/debian-docker.json");
+const images = Object.values(index.images).flatMap((path) =>
+  read(path.slice(1)),
+);
 const targets = Object.keys(stable.targets);
 
 const esc = (value) =>
@@ -77,10 +80,10 @@ const endpoints = [
     "/v1/cli/{tag}.json",
     "One CLI release: unKernel version, plus URL, size and SHA-256 per platform.",
   ],
-  [
-    "/v1/images/debian-docker.json",
-    "Every debian:docker revision, newest first, with the unKernel it targets.",
-  ],
+  ...Object.entries(index.images).map(([name, path]) => [
+    path,
+    `Versions, compatibility, downloads and checksums for ${name}.`,
+  ]),
 ];
 
 const title = "unContainer registry: releases, images and checksums";
@@ -147,12 +150,11 @@ ${command("uncontainer update --check")}</div>
 </section>
 
 <section class="wrap" id="images" aria-labelledby="images-title">
-<p class="eyebrow">Guest images</p><h2 id="images-title">debian:docker revisions.</h2>
-<p class="lede">The optional Docker guest is built here and published as its own release. The plain <code>debian</code> and <code>alpine</code> guests ship with each <a href="${unkernelRepo}/releases">unKernel release</a>.</p>
-<div class="scroll"><table><thead><tr><th scope="col">Revision</th><th scope="col">Published</th><th scope="col">unKernel</th><th scope="col" class="num">Size</th><th scope="col">SHA-256</th></tr></thead><tbody>${docker
+<p class="eyebrow">Guest images</p><h2 id="images-title">Debian, Alpine and Debian with Docker.</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Image</th><th scope="col">Version</th><th scope="col">Asset created (UTC)</th><th scope="col">unKernel</th><th scope="col" class="num">Download</th><th scope="col">SHA-256</th></tr></thead><tbody>${images
   .map(
     (i) =>
-      `<tr><th scope="row"><a href="${repo}/releases/tag/image-debian-docker-v${i.version}">v${i.version}</a></th><td>${i.published}</td><td><code>${esc(short(i.unkernelVersion))}</code></td><td class="num"><a href="${esc(i.url)}">${mib(i.size)}</a></td><td>${hash(i.sha256)}</td></tr>`,
+      `<tr><th scope="row"><a href="${esc(index.images[i.name])}">${esc(i.name)}</a><p>${esc(i.description)}</p></th><td><a href="${esc(i.releaseUrl)}">${esc(i.version)}</a></td><td><time datetime="${esc(i.assetCreatedAt)}">${esc(i.assetCreatedAt.slice(0, 10))}</time></td><td><code>${esc(i.unkernelVersion)}</code></td><td class="num"><a href="${esc(i.url)}">${mib(i.size)}</a></td><td>${hash(i.sha256)}</td></tr>`,
   )
   .join("")}</tbody></table></div>
 </section>
