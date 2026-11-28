@@ -225,7 +225,7 @@ export function projectCaches(vm: Kernel, distro: Distro, names: string[]) {
         child.ended,
         pipeline(
           child.stdout,
-          createGzip({ level: 1 }),
+          createGzip(),
           createWriteStream(tmp, { flags: "wx", mode: 0o600 }),
         ),
         new Response(child.stderr).text(),
