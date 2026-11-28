@@ -164,7 +164,8 @@ pages.caches = {
   lead: "Download packages once in a networked worktree, then install them offline in every other worktree of the same project. Installed dependencies stay private to each guest.",
   body: () => `${h2("profiles", "Define an online and an offline profile")}
 <p>Create <code>uncontainer.json</code> at the worktree root. Each <code>caches</code> entry names a directory under the guest’s <code>/home/user/.cache</code>.</p>
-${snippet(`{
+${snippet(
+  `{
   "cacheMaxSize": "512MiB",
   "profiles": {
     "deps": {
@@ -179,7 +180,9 @@ ${snippet(`{
       "caches": ["uv"]
     }
   }
-}`, "uncontainer.json")}
+}`,
+  "uncontainer.json",
+)}
 <p>Check what the CLI sees:</p>
 ${block("uncontainer profile list --json")}
 ${h2("warm", "Warm the cache once")}
@@ -228,10 +231,13 @@ ${block("uncontainer session open --distro debian:docker --network full --publis
 ${note("<strong>Registry pulls follow the guest’s network policy.</strong> The default <code>none</code> blocks them. Use <code>--network full</code>, or allow each registry host you need.")}
 ${h2("compose", "Run a Compose project")}
 <p>The current guest kernel cannot create Compose’s default bridge network. Use host networking inside the guest and publish the ports you want to reach from your machine:</p>
-${snippet(`services:
+${snippet(
+  `services:
   api:
     build: .
-    network_mode: host`, "compose.yaml")}
+    network_mode: host`,
+  "compose.yaml",
+)}
 ${block("uncontainer session exec -- docker compose up -d", "uncontainer session list")}
 <p>The <code>PORTS</code> column shows which host port reaches guest port 3000 for this worktree.</p>
 ${h2("ci", "Use it in CI and from agents")}
@@ -465,7 +471,8 @@ pages.config = {
   title: "uncontainer.json",
   lead: "Optional project configuration at the Git worktree root, or the current directory outside Git.",
   body: () => `${h2("example", "Example")}
-${snippet(`{
+${snippet(
+  `{
   "cacheMaxSize": "512MiB",
   "profiles": {
     "test": {
@@ -480,7 +487,9 @@ ${snippet(`{
       "allow": ["pypi.org:443", "files.pythonhosted.org:443"]
     }
   }
-}`, "uncontainer.json")}
+}`,
+  "uncontainer.json",
+)}
 ${h2("top-level", "Top-level keys")}
 ${table(
   ["Key", "Type", "Description"],
