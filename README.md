@@ -54,6 +54,28 @@ On first use, unContainer reads the release manifest, shows the image download s
 
 Profiles accept `"distro": "debian:docker"`. The guest's outbound policy still applies to registry pulls. For multi-service Compose projects, use `network_mode: host` inside the guest and publish guest ports with `--publish`. The current guest kernel cannot create Compose's default bridge network.
 
+## Local HTTPS for development
+
+Run `uncontainer https enable` once per account. It checks for `mkcert`, explains the trust change and asks for confirmation. On macOS, install `mkcert` with `brew install mkcert`. Approve the macOS dialog with your account password. A user LaunchAgent owns the IPv4 and IPv6 loopback sockets on port 443.
+
+On Linux, install `mkcert` and the NSS `certutil` utility (Debian package `libnss3-tools`). Enable HTTPS after opening your browser profile for the first time. The CLI installs the root in the account's Chromium NSS databases and existing Firefox profiles discovered under `~/.mozilla/firefox` and `~/.config/mozilla/firefox`. Restart the browser and run `uncontainer https proxy` in another terminal. The default Linux port is 8443. Use `https proxy --port PORT` to choose a free loopback port.
+
+From each worktree, start its HTTP server in its own guest. For example, with Vite and its runtime installed in the guest:
+
+```sh
+# Checkout worktree
+uncontainer run --https checkout:5173 -- ./node_modules/.bin/vite --port 5173 --strictPort
+
+# Catalog worktree, in another terminal
+uncontainer run --https catalog:5173 -- ./node_modules/.bin/vite --port 5173 --strictPort
+```
+
+Open the URLs printed by the CLI, such as `https://checkout.uncontainer.localhost/` or `https://catalog.uncontainer.localhost:8443/`. Supplying only the guest port generates a stable short name from the worktree path. The proxy supports HTTP/2, HTTP/1.1 and WebSockets. Vite uses ordinary HTTP with its default HMR client settings. Edits to regular source files in the current host directory are copied into the guest. Live updates skip symlinks, Git metadata, `node_modules` and `.vite`.
+
+If Checkout exits, its URL returns 503. Restart it from the same worktree with the same name and its new guest port. The proxy checks each upstream connection against the registered command's guest PID namespace. Commands launched by the app belong to that instance. Other worktrees have their own registrations and guests.
+
+The account's private CA is stored under `$XDG_DATA_HOME/uncontainer/https` (default `~/.local/share/uncontainer/https`). Keep the CA key private. To remove browser trust, stop the listener and delete the HTTPS keys, run `uncontainer https disable`. macOS may ask for the account password again during removal.
+
 ## Outbound network access
 
 `run` and `session open` accept the same outbound network options. New guests default to `--network none`. For unrestricted outbound IPv4 TCP and DNS through the host, use `--network full`. For selected destinations, repeat `--allow HOST:PORT`:

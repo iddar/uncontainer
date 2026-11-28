@@ -17,6 +17,8 @@ import {
 
 const usage = `Usage:
   uncontainer run [--profile NAME] [--distro ${distros.join("|")}] [--yes] [--cpus N] [--memory SIZE] [--network none|full | --allow HOST:PORT ...] [--publish [HOST:]GUEST] -- <command> [args...]
+  uncontainer https enable | disable | proxy [--port PORT]
+  uncontainer run --https [NAME:]GUEST_PORT -- <command> [args...]
   uncontainer session open [--profile NAME] [--distro ${distros.join("|")}] [--yes] [--cpus N] [--memory SIZE] [--network none|full | --allow HOST:PORT ...] [--publish [HOST:]GUEST]
   uncontainer session exec -- <command> [args...]
   uncontainer profile list --json
@@ -40,6 +42,8 @@ async function main([action, ...tokens]: string[]) {
     await runSessionWorker();
     return process.exitCode ?? 0;
   }
+  if (action === "https")
+    return (await import("./https.js")).httpsCommand(tokens);
   if (action === "cache") {
     if (
       tokens[0] === "stats" &&
@@ -72,6 +76,7 @@ async function main([action, ...tokens]: string[]) {
   }
   const operation = action === "session" ? tokens.shift() : null;
   const forwards = [];
+  let httpsRoute;
   let network: NetworkPolicy | undefined;
   let caches: string[] | undefined;
   let yes = false;
@@ -82,6 +87,7 @@ async function main([action, ...tokens]: string[]) {
   while (
     (action === "run" || operation === "open") &&
     [
+      "--https",
       "--yes",
       "--distro",
       "--profile",
@@ -94,6 +100,15 @@ async function main([action, ...tokens]: string[]) {
     ].includes(tokens[0])
   ) {
     const flag = tokens.shift();
+    if (flag === "--https") {
+      if (action !== "run" || httpsRoute)
+        throw new Error("--https is supported once per run");
+      const { parseRoute, home } = await import("./https-routes.js");
+      if (!(await Bun.file(home + "/cert.pem").exists()))
+        throw new Error("Enable local HTTPS first: uncontainer https enable");
+      httpsRoute = parseRoute(tokens.shift() ?? "");
+      continue;
+    }
     if (flag === "--yes") {
       yes = true;
       continue;
@@ -208,7 +223,9 @@ async function main([action, ...tokens]: string[]) {
     console.error(usage);
     return 2;
   }
+  const { instance, domain } = await import("./https-routes.js");
   const worktree = await openWorktree({
+    live: Boolean(httpsRoute),
     caches,
     forwards,
     cpus,
@@ -218,12 +235,33 @@ async function main([action, ...tokens]: string[]) {
     dockerImagePath:
       distro === "debian:docker" ? await ensureDockerImage(yes) : undefined,
   });
+  let route: ReturnType<typeof instance> | undefined;
   try {
+    if (httpsRoute) route = instance(httpsRoute);
+    if (route && httpsRoute) {
+      await worktree.attach(route.socket, httpsRoute.port);
+      route.register();
+      const ports = await (await import("./https-listener.js")).listeners();
+      const port = ports.includes(443)
+        ? 443
+        : (ports[0] ?? (process.platform === "linux" ? 8443 : 443));
+      if (!ports.length && process.platform === "linux")
+        console.error(
+          "Start the listener in another terminal: uncontainer https proxy",
+        );
+      console.error(
+        `https://${httpsRoute.name}.${domain}${port === 443 ? "" : ":" + port}/`,
+      );
+    }
     for (const port of worktree.forwards)
       console.error(`127.0.0.1:${port.host} -> guest:${port.guest}`);
     return await worktree.run(command, args);
   } finally {
-    await worktree.close();
+    try {
+      route?.close();
+    } finally {
+      await worktree.close();
+    }
   }
 }
 

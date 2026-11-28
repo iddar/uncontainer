@@ -13,6 +13,7 @@ import { projectCaches } from "./cache.js";
 
 export type Forward = { host: number; guest: number };
 export type BootOptions = {
+  live?: boolean;
   profile?: string;
   caches?: string[];
   distro?: Distro;
@@ -128,6 +129,7 @@ async function bootGuest(
 }
 
 export async function openWorktree({
+  live = false,
   caches = [],
   forwards = [],
   cpus = 1,
@@ -136,11 +138,28 @@ export async function openWorktree({
   dockerImagePath,
   network = "none",
 }: BootOptions = {}) {
+  const { home } = await import("./https-routes.js");
+  const { realpathSync, existsSync } = await import("node:fs");
+  const cwd = realpathSync(".");
+  if (
+    existsSync(home) &&
+    (cwd === "/" ||
+      (realpathSync(home) + "/").startsWith(cwd + "/") ||
+      (cwd + "/").startsWith(realpathSync(home) + "/"))
+  )
+    throw new Error(
+      "The workspace contains the private HTTPS directory. Run from a project directory.",
+    );
   const vm = await bootGuest(distro, cpus, network, memoryMiB, dockerImagePath);
   const servers: Server[] = [];
   const published: Forward[] = [];
   const sockets = new Set<Socket>();
+  let httpsGuest:
+    | Awaited<ReturnType<typeof import("./https-guest.js").prepareGuest>>
+    | undefined;
+  let stopWatching: (() => Promise<void>) | undefined;
   async function close() {
+    await stopWatching?.();
     const stopped = servers.map(
       (server) => new Promise((resolve) => server.close(resolve)),
     );
@@ -152,7 +171,14 @@ export async function openWorktree({
       throw new Error(`Guest could not boot with ${cpus} vCPUs`);
     if (memoryMiB !== undefined && memoryMiB !== vm.memoryMiB)
       throw new Error(`Guest could not boot with ${memoryMiB} MiB of RAM`);
-    await copyWorkspace(vm, distro);
+    const watch = live && (await import("./worktree-watch.js")).watchWorktree;
+    const snapshot = copyWorkspace(vm, distro);
+    if (watch)
+      stopWatching = watch(
+        vm,
+        snapshot.catch(() => {}),
+      );
+    await snapshot;
     for (const { host, guest } of forwards) {
       const server = createServer({ allowHalfOpen: true }, (socket) => {
         sockets.add(socket);
@@ -176,10 +202,12 @@ export async function openWorktree({
       args: string[] = [],
       { stdout, stderr, signal }: RunOptions = {},
     ) {
-      const child = await vm.spawn(command, args, {
-        cwd: "/work",
-        pty: false,
-      });
+      const child = httpsGuest
+        ? await httpsGuest.spawn(command, args)
+        : await vm.spawn(command, args, {
+            cwd: "/work",
+            pty: false,
+          });
       await child.stdin.close();
       const cancel = () => child.kill("SIGKILL");
       signal?.addEventListener("abort", cancel, { once: true });
@@ -191,6 +219,21 @@ export async function openWorktree({
       }
     }
     return {
+      async attach(path: string, port: number) {
+        const authenticated = await (
+          await import("./https-guest.js")
+        ).prepareGuest(vm, distro);
+        httpsGuest = authenticated;
+        const server = createServer({ allowHalfOpen: true }, (socket) => {
+          sockets.add(socket);
+          socket.once("close", () => sockets.delete(socket));
+          socket.on("error", () => socket.destroy());
+          void authenticated.bridge(socket, port).catch(() => socket.destroy());
+        });
+        server.listen(path);
+        await once(server, "listening");
+        servers.push(server);
+      },
       forwards: published,
       memoryMiB: vm.memoryMiB,
       run: cached
