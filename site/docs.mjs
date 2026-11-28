@@ -87,6 +87,7 @@ pages.update = {
   title: "Update unContainer",
   lead: "Preview what would download, then update the CLI and the guest images you use in one step. Every file is checked before it replaces anything.",
   body: () => `${h2("check", "See what would change")}
+<p><code>update</code> is available from v0.5.0. On an earlier version, run the <a href="/docs/install/">installer</a> once more to get the latest release.</p>
 ${block("uncontainer --version", "uncontainer update --check")}
 <p><code>--check</code> lists each component that would change, such as <code>CLI v0.4.0 → v0.5.0</code> or a new <code>debian:docker</code> revision, with its download size and the total. Components already current are listed as installed. Nothing is downloaded.</p>
 ${h2("apply", "Update")}

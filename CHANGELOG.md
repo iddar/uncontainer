@@ -2,10 +2,11 @@
 
 ## Unreleased
 
+## 0.5.0 - 2026-11-28
+
 ### Added
 
 - Check and apply CLI and guest image updates from the public release registry with `uncontainer update`.
-
 - Explore commands and examples with `--help` or `-h` at any command level. Use `--version` to identify the CLI build.
 
 ## 0.4.0 - 2026-11-28
