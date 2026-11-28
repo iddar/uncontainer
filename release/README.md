@@ -22,7 +22,7 @@ Publish the files in this directory together. The command prepares local files o
 
 ## Rebuild the executable
 
-Extract `uncontainer-source.tar.gz`, enter `uncontainer/` and run `bun install --frozen-lockfile`. The source archive includes the CLI, build commands and lockfile used for both targets. To compile, use the target and output flags documented in the project README. Source archive URLs and hashes are recorded in [sources.json](sources.json). The SHA-256 of the WebKit archive produced from the pinned commit is in the release's `SHA256SUMS`.
+Extract `uncontainer-source.tar.gz`, enter `uncontainer/` and run `bun install --frozen-lockfile`. The source archive includes the CLI, build commands and lockfile used for both targets. To compile, use the target and output flags documented in the [build guide](BUILD.md). Source archive URLs and hashes are recorded in [sources.json](sources.json). The SHA-256 of the WebKit archive produced from the pinned commit is in the release's `SHA256SUMS`.
 
 ## Rebuild Bun with modified JavaScriptCore or TinyCC
 

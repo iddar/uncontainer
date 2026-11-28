@@ -2,57 +2,17 @@
 
 Run a CI check in a fresh Linux environment, or keep a session per Git worktree so a coding agent can build, start services, and run tests against the same files. unContainer runs the Linux kernel in WebAssembly through [unkernel](https://github.com/pithings/unkernel).
 
-## Install from GitHub Releases
+## Install
 
-Choose the archive for your host from [GitHub Releases](https://github.com/iddar/uncontainer/releases). Each standalone executable includes Bun, the CLI, the unkernel SDK, and the Wasm kernel.
-
-| Host                   | Archive                           |
-| ---------------------- | --------------------------------- |
-| macOS on Apple silicon | `uncontainer-darwin-arm64.tar.gz` |
-| Linux ARM64 with glibc | `uncontainer-linux-arm64.tar.gz`  |
-
-Download the archive and `SHA256SUMS` from the same release. In the download directory, run the following with `target=darwin-arm64` or `target=linux-arm64`:
+On macOS ARM64 or Linux ARM64 with glibc, install the latest release:
 
 ```sh
-(
-  set -eu
-  target=darwin-arm64
-  archive="uncontainer-$target.tar.gz"
-  awk -v file="$archive" '$2 == file' SHA256SUMS | shasum -a 256 -c -
-  tar -xzf "$archive"
-  mkdir -p "$HOME/.local/bin"
-  install -m 755 "uncontainer-$target/uncontainer" "$HOME/.local/bin/uncontainer"
-)
-export PATH="$HOME/.local/bin:$PATH"
-uncontainer --help
+curl -fsSL https://raw.githubusercontent.com/iddar/uncontainer/main/install.sh | sh
 ```
+
+The [installer](https://github.com/iddar/uncontainer/blob/main/install.sh) verifies the archive against the release's SHA-256 checksum and installs `uncontainer` in `~/.local/bin`. Add that directory to your PATH if needed. For manual downloads, see [GitHub Releases](https://github.com/iddar/uncontainer/releases). To build or contribute, see the [build guide](release/BUILD.md).
 
 The current guest image is Debian ARM64. The host downloads it on first use and caches it for later runs. The host needs `tar` and the guest starts with outbound networking disabled. Install Git on the host for worktree and branch detection.
-
-## Build from source
-
-With Bun 1.4.4 or later installed, choose the target where you will run the CLI:
-
-```sh
-bun install --frozen-lockfile
-
-# macOS on Apple silicon
-bun run build:bin --target=bun-darwin-arm64 --outfile dist/uncontainer-darwin-arm64
-
-# Linux ARM64 with glibc
-bun run build:bin --target=bun-linux-arm64 --outfile dist/uncontainer-linux-arm64
-```
-
-Copy the matching binary to a directory on your PATH under the name `uncontainer`. For example, on macOS:
-
-```sh
-mkdir -p "$HOME/.local/bin"
-install -m 755 dist/uncontainer-darwin-arm64 "$HOME/.local/bin/uncontainer"
-export PATH="$HOME/.local/bin:$PATH"
-uncontainer --help
-```
-
-Source and binary builds can cache separate copies of the guest image.
 
 ## Run a one-off check
 
@@ -98,22 +58,6 @@ cp -R .agents/skills/uncontainer "$project/.agents/skills/"
 For Claude Code, use `$project/.claude/skills/` as the destination instead. Commit the skill in the target project to make it available in new worktrees. [Claude Code skill locations](https://code.claude.com/docs/en/skills)
 
 Start an agent in that project with `uncontainer` on its PATH. Try asking it to verify the current checkout in Linux, then build an artifact and verify it in a separate command. Persistent sessions require the agent's host sandbox to allow writes to the session registry and listening on a local Unix socket. A read-only sandbox can pass a one-off check with a cached guest image and still block session creation.
-
-## Development
-
-`src/cli.ts` is the entry point for both source runs and standalone builds. To run it against a different project without installing a binary, invoke Bun with the absolute path to that file from the target directory.
-
-| Command                  | Purpose                                                         |
-| ------------------------ | --------------------------------------------------------------- |
-| `bun run cli --help`     | Run the TypeScript CLI from this repository                     |
-| `bun test`               | Exercise ephemeral runs and session lifecycle                   |
-| `bun check`              | Type-check the source, tests, and probes                        |
-| `bun fmt --check`        | Check formatting; use `bun fmt` to apply it                     |
-| `bun run build`          | Generate JavaScript modules in `dist/` for execution with Bun   |
-| `bun run probe`          | Boot Debian and report the guest architecture and glibc version |
-| `bun run probe:services` | Check connectivity and port isolation across two sessions       |
-
-Integration tests boot real guests and can download the Debian image on their first run. The `benchmarks/` directory contains the session reuse and memory benchmarks. To run the Debian probe on Node 24 for comparison, use `bun run probe:node`.
 
 ## License
 

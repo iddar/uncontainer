@@ -16,7 +16,7 @@ LOCK = json.loads((ROOT / "release/sources.json").read_text())
 WEBKIT = LOCK["webkit"]
 SOURCE_FILES = [".agents/skills/uncontainer", "src", "tests", "probes", "benchmarks", "scripts", "release", "licenses",
                 "README.md", "LICENSE", "THIRD-PARTY.md", "package.json", "bun.lock",
-                "tsconfig.json", ".gitignore", ".prettierignore"]
+                "tsconfig.json", "install.sh", ".gitignore", ".prettierignore"]
 
 
 def digest(path):
