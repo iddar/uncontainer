@@ -368,8 +368,88 @@ test("only opted-in worktrees of the same repo and distro reuse a named cache", 
         "test ! -e ~/.cache/tool/item; touch ~/.cache/tool/other",
       ),
     ).toBe(0);
-    expect(run(second, "cache", "clean")).toBe(0);
-    expect(run(first, ...deps, "test ! -e ~/.cache/tool/item")).toBe(0);
+    const check = (cwd: string, ...args: string[]) =>
+      expect(run(cwd, ...args)).toBe(0);
+    const exec = (...args: string[]) =>
+      check(second, "session", "exec", "--", ...args);
+
+    // Block tar inside the session to verify an unchanged cache avoids archiving.
+    for (const distro of ["debian", "alpine"]) {
+      const boot = ["--profile", "deps", "--distro", distro];
+      const fresh = (cmd: string) =>
+        check(first, "run", ...boot, "--", "sh", "-ec", cmd);
+      fresh(`
+        cd ~/.cache/tool
+        mkdir -p nested
+        printf abc > nested/file
+        touch -t 202501010000 nested/file
+        touch nested/gone
+      `);
+      check(second, "session", "open", ...boot);
+      try {
+        exec(
+          "sh",
+          "-ec",
+          `
+          mkdir -p ~/.local/bin
+          printf '#!/bin/sh\nexit 81\n' > ~/.local/bin/tar
+          chmod +x ~/.local/bin/tar
+          test "$(command -v tar)" = "$HOME/.local/bin/tar"
+          cat ~/.cache/tool/nested/file
+        `,
+        );
+        exec("true");
+        exec(
+          "sh",
+          "-ec",
+          `
+          rm ~/.local/bin/tar
+          cd ~/.cache/tool/nested
+          printf xyz > file
+          touch -t 202501010000 file
+        `,
+        );
+        fresh('test "$(cat ~/.cache/tool/nested/file)" = xyz');
+        exec("rm", "/home/user/.cache/tool/nested/gone");
+        fresh("test ! -e ~/.cache/tool/nested/gone");
+      } finally {
+        run(second, "session", "close");
+      }
+    }
+
+    // Hold a command open across clean. Its successful completion must not
+    // republish stale additions.
+    check(second, "session", "open", "--profile", "deps");
+    const hold =
+      "touch ~/.cache/tool/stale; echo ready; until test -e /tmp/resume; do sleep 0.1; done";
+    const writer = Bun.spawn(
+      [
+        process.execPath,
+        entrypoint,
+        "session",
+        "exec",
+        "--",
+        "sh",
+        "-ec",
+        hold,
+      ],
+      { cwd: second, env, stdout: "pipe", timeout: 30_000 },
+    );
+    try {
+      const ready = await writer.stdout.getReader().read();
+      expect(new TextDecoder().decode(ready.value).trim()).toBe("ready");
+      check(first, "cache", "clean");
+      exec("touch", "/tmp/resume");
+      expect(await writer.exited).toBe(0);
+      check(
+        first,
+        ...deps,
+        "test ! -e ~/.cache/tool/item && test ! -e ~/.cache/tool/stale",
+      );
+    } finally {
+      if (writer.exitCode === null) writer.kill();
+      run(second, "session", "close");
+    }
     expect(run(other, ...deps, "test -f ~/.cache/tool/other")).toBe(0);
     expect(run(other, "cache", "clean")).toBe(0);
     expect(run(other, "cache", "clean")).toBe(0);

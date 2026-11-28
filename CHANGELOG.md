@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Skip recompressing unchanged project caches after foreground commands.
+
 ## 0.2.0 - 2026-11-27
 
 ### Added
