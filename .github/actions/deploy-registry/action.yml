@@ -1,0 +1,33 @@
+name: Deploy the release registry
+description: Build the release catalog and publish it to the registry Worker.
+inputs:
+  cloudflare-token:
+    description: API token with deploy access to uncontainer-registry
+    required: true
+  cloudflare-account-id:
+    description: Cloudflare account hosting the registry
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+      with:
+        node-version: 24
+    - shell: bash
+      run: python3 registry/build.py
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - shell: bash
+      run: node registry/page.mjs
+    - shell: bash
+      run: npm ci --prefix site
+    - shell: bash
+      run: |
+        if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+          echo "::error::Configure CLOUDFLARE_REGISTRY_API_TOKEN in the site-production environment."
+          exit 1
+        fi
+        site/node_modules/.bin/wrangler deploy --config registry/wrangler.jsonc
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
