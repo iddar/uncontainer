@@ -117,6 +117,9 @@ ${fleet()}</section>
 <p>A guest writes to an overlay held in memory, not to your disk. What unContainer does keep on the host is shared across worktrees and has a budget you set.</p></div>
 <div class="table-wrap"><table class="ledger"><thead><tr><th scope="col">What</th><th scope="col">Where it lives</th><th scope="col">When it goes away</th></tr></thead>
 <tbody>${ledger.map(ledgerRow).join("")}</tbody></table></div>
+<h3>Coming next for project caches</h3>
+<p>The host streams each new snapshot through zstd as it saves. Debian and updated Alpine guests decompress it as they restore. For older images without zstd, the host decompresses the stream and the guest unpacks it.</p>
+<p>Existing <code>.tar.gz</code> snapshots still open and switch to zstd on the next successful save. <a href="${github}/pull/5">Track the cache update on GitHub →</a></p>
 <div class="split disk-controls"><div><h3>Set a ceiling once</h3>
 <p>Put <code>cacheMaxSize</code> in <code>uncontainer.json</code> at the primary checkout. It covers every worktree and distro of the project. When a new snapshot would pass the limit, the oldest ones go first.</p>
 <pre class="config"><code>{
