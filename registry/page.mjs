@@ -1,5 +1,6 @@
 // Renders the registry landing page from the JSON that registry/build.py wrote.
 // Run after build.py: node registry/page.mjs
+// The page covers what the registry publishes. How to update lives in the docs.
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 
 const dist = new URL("./dist/", import.meta.url);
@@ -7,18 +8,20 @@ const read = (path) => JSON.parse(readFileSync(new URL(path, dist), "utf8"));
 
 const host = "https://registry.uncontainer.dev";
 const site = "https://uncontainer.dev";
+const updateDocs = `${site}/docs/update/`;
 const repo = "https://github.com/iddar/uncontainer";
-const unkernelRepo = "https://github.com/pithings/unkernel";
 
 const index = read("v1/index.json");
 const stable = read("v1/cli/stable.json");
 const releases = Object.values(index.cli.releases).map((path) =>
   read(path.slice(1)),
 );
-const docker = read("v1/images/debian-docker.json");
-const images = Object.values(index.images).flatMap((path) =>
-  read(path.slice(1)),
-);
+// Image name → entries, newest first, in the order the index lists them.
+const images = Object.entries(index.images).map(([name, path]) => ({
+  name,
+  path,
+  entries: read(path.slice(1)),
+}));
 const targets = Object.keys(stable.targets);
 
 const esc = (value) =>
@@ -27,67 +30,91 @@ const esc = (value) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
-const mib = (bytes) => (bytes / 2 ** 20).toFixed(1) + " MiB";
+const mib = (bytes) =>
+  bytes < 10 * 2 ** 20
+    ? (bytes / 2 ** 20).toFixed(1) + " MiB"
+    : Math.round(bytes / 2 ** 20) + " MiB";
 const short = (k) => k.replace(/^(\d+\.\d+\.\d+-\d+)-.*/, "$1");
+// Debian package versions carry a revision suffix, such as 26.1.5+dfsg1.
+const upstream = (v) => v.split(/[+~-]/)[0];
 const copy = (text) =>
   `<span class="copy"><code>${esc(text)}</code><button type="button" data-copy>Copy</button></span>`;
 const command = (text) =>
   `<div class="command"><span aria-hidden="true">$</span>${copy(text)}</div>`;
 const hash = (sha) => `<span class="hash" title="${sha}">${copy(sha)}</span>`;
 const notes = (tag) => `${repo}/releases/tag/${tag}`;
+const label = (image) =>
+  image.name === "debian:docker" ? "v" + image.version : image.version;
+const source = (image) =>
+  image.releaseUrl.startsWith(repo) ? "unContainer" : "unKernel";
 
-// Group CLI releases by the unKernel they boot, newest kernel first.
+// One row per unKernel: the CLI releases that boot it and the images built for it.
 const kernels = [];
 for (const release of releases) {
   let group = kernels.find((k) => k.version === release.unkernelVersion);
   if (!group)
-    kernels.push(
-      (group = { version: release.unkernelVersion, cli: [], docker: [] }),
-    );
+    kernels.push((group = { version: release.unkernelVersion, cli: [] }));
   group.cli.push(release.version);
 }
-for (const image of docker)
-  kernels
-    .find((k) => k.version === image.unkernelVersion)
-    ?.docker.push("v" + image.version);
-
-const previous = releases.find((r) => r.version !== stable.version)?.version;
-
-const updates = [
-  ["uncontainer --version", "See which release you have installed."],
-  [
-    "uncontainer update --check",
-    "List what would download and how big it is. Nothing is installed.",
-  ],
-  [
-    "uncontainer update --yes",
-    "Update the CLI and every guest image you already have cached, without prompting.",
-  ],
-  previous && [
-    `uncontainer update cli --to ${previous}`,
-    "Pin or roll back to any published release.",
-  ],
-  [
-    "uncontainer update image debian:docker --to v" + docker[0].version,
-    "Pick a debian:docker revision built for your unKernel.",
-  ],
-].filter(Boolean);
+const built = (kernel, name) =>
+  images
+    .find((i) => i.name === name)
+    .entries.filter((e) => e.unkernelVersion === kernel)
+    .map(label);
 
 const endpoints = [
   ["/v1/index.json", "Schema version and links to every document below."],
   ["/v1/cli/stable.json", `The latest stable CLI, now ${stable.version}.`],
   [
     "/v1/cli/{tag}.json",
-    "One CLI release: unKernel version, plus URL, size and SHA-256 per platform.",
+    "One CLI release: its unKernel and, per platform, the archive URL, size and SHA-256.",
   ],
-  ...Object.entries(index.images).map(([name, path]) => [
+  ...images.map(({ name, path }) => [
     path,
-    `Versions, compatibility, downloads and checksums for ${name}.`,
+    `Every ${name} image, newest first.`,
   ]),
 ];
 
+const fields = [
+  [
+    "CLI release",
+    "<code>version</code>, <code>published</code>, <code>unkernelVersion</code>, <code>targets.{platform}.url</code>, <code>.size</code>, <code>.sha256</code>",
+  ],
+  [
+    "Every image",
+    "<code>name</code>, <code>version</code>, <code>description</code>, <code>unkernelVersion</code>, <code>architecture</code>, <code>format</code>, <code>file</code>, <code>url</code>, <code>size</code>, <code>sha256</code>, <code>published</code>, <code>publishedAt</code>, <code>assetCreatedAt</code>, <code>releaseUrl</code>",
+  ],
+  [
+    "debian, alpine",
+    "Adds <code>imageId</code>, <code>abi</code> and <code>base</code> from the unKernel distro index.",
+  ],
+  [
+    "debian:docker",
+    "Adds <code>dockerVersion</code> and <code>composeVersion</code>. <code>version</code> is the revision number.",
+  ],
+];
+
 const title = "unContainer registry: releases, images and checksums";
-const description = `Release metadata for the unContainer CLI and guest images. Stable is ${stable.version}. Every download comes from GitHub Releases and is checked by size and SHA-256.`;
+const description = `Metadata for every unContainer CLI release and guest image, with sizes and SHA-256 checksums. Stable is ${stable.version}.`;
+const archive = stable.targets[targets[0]];
+
+const imageCard = ({
+  name,
+  path,
+  entries: [latest, ...older],
+}) => `<article class="image">
+<div class="image-head"><h3>${esc(name)}</h3><span class="version">${esc(label(latest))}</span></div>
+<p class="desc">${esc(latest.description)}</p>
+<dl>
+${latest.dockerVersion ? `<div><dt>Docker</dt><dd>Engine ${esc(upstream(latest.dockerVersion))} · Compose ${esc(upstream(latest.composeVersion))}</dd></div>` : ""}
+<div><dt>Download</dt><dd><a href="${esc(latest.url)}">${esc(latest.file)}</a> · ${mib(latest.size)}</dd></div>
+<div><dt>Built for</dt><dd>unKernel <code>${esc(short(latest.unkernelVersion))}</code> · ${esc(latest.architecture)} · ${esc(latest.format)}</dd></div>
+<div><dt>Published</dt><dd><a href="${esc(latest.releaseUrl)}">${esc(latest.published)}</a> in ${source(latest)} releases</dd></div>
+${latest.imageId ? `<div><dt>Image ID</dt><dd><code>${esc(latest.imageId)}</code></dd></div>` : ""}
+</dl>
+${hash(latest.sha256)}
+<p class="fine">${older.length ? `Earlier: ${older.map((e) => `<a href="${esc(e.releaseUrl)}">${esc(label(e))}</a>`).join(", ")} · ` : ""}<a href="${path}">${path}</a></p>
+</article>`;
 
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -104,15 +131,15 @@ const html = `<!doctype html>
 <style>${css()}</style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="wrap"><a class="brand" href="${site}/"><img src="/favicon.svg" width="26" height="26" alt="">unContainer</a><span class="crumb">/ registry</span>
-<nav aria-label="Registry"><a href="#update">Update</a><a href="#releases">Releases</a><a href="#compatibility">Compatibility</a><a href="#verify">Verification</a><a href="#api">API</a><a href="${site}/docs/">Docs</a></nav></header>
+<nav aria-label="Registry"><a href="#images">Images</a><a href="#releases">CLI releases</a><a href="#compatibility">Compatibility</a><a href="#api">API</a><a href="${updateDocs}">How updating works</a></nav></header>
 <main id="main">
 <section class="wrap hero">
 <div><p class="eyebrow">Release registry</p>
 <h1>Every release, every image, <em>every checksum.</em></h1>
-<p class="lede">This is where <code>uncontainer update</code> looks for new versions. It holds metadata only. Archives and images download from GitHub Releases, and the CLI checks each one before installing it.</p>
-${command("uncontainer update --check")}</div>
+<p class="lede">Metadata for each unContainer CLI release and guest image: where the file lives, how big it is and its SHA-256. The files themselves are served by GitHub Releases. <code>uncontainer update</code> reads this registry; <a href="${updateDocs}">the docs explain how</a>.</p>
+${command(`curl -fsSL ${host}/v1/index.json`)}</div>
 <aside class="stable" aria-labelledby="stable-title">
-<div class="stable-head"><p id="stable-title"><span class="badge">Stable</span> <a href="${notes(stable.version)}">${esc(stable.version)}</a></p><p>${esc(stable.published)}</p></div>
+<div class="stable-head"><p id="stable-title"><span class="badge">Stable CLI</span> <a href="${notes(stable.version)}">${esc(stable.version)}</a></p><p>${esc(stable.published)}</p></div>
 <p class="kernel">unKernel <code>${esc(stable.unkernelVersion)}</code></p>
 <ul class="targets">${targets
   .map((t) => {
@@ -120,16 +147,14 @@ ${command("uncontainer update --check")}</div>
     return `<li><a href="${esc(a.url)}">${t}</a><span>${mib(a.size)}</span>${hash(a.sha256)}</li>`;
   })
   .join("")}</ul>
-<p class="fine">macOS and Linux, ARM64. SHA-256 of each <code>.tar.gz</code>.</p>
+<p class="fine">SHA-256 of each <code>.tar.gz</code> archive.</p>
 </aside>
 </section>
 
-<section class="wrap" id="update" aria-labelledby="update-title">
-<p class="eyebrow">Update</p><h2 id="update-title">One command, with a preview first.</h2>
-<div class="commands">${updates
-  .map(([cmd, text]) => `<div>${command(cmd)}<p>${text}</p></div>`)
-  .join("")}</div>
-<p class="note">Updating the CLI replaces the installed standalone binary. A source checkout run through <code>bun</code> previews the plan but can’t replace itself.</p>
+<section class="wrap" id="images" aria-labelledby="images-title">
+<p class="eyebrow">Guest images</p><h2 id="images-title">${images.length} images, all read-only and shared.</h2>
+<p class="lede">Each guest boots from one of these images. Every image is built for one unKernel. The latest of each is shown here.</p>
+<div class="images">${images.map(imageCard).join("")}</div>
 </section>
 
 <section class="wrap" id="releases" aria-labelledby="releases-title">
@@ -149,39 +174,19 @@ ${command("uncontainer update --check")}</div>
   .join("")}</tbody></table></div>
 </section>
 
-<section class="wrap" id="images" aria-labelledby="images-title">
-<p class="eyebrow">Guest images</p><h2 id="images-title">Debian, Alpine and Debian with Docker.</h2>
-<div class="scroll"><table><thead><tr><th scope="col">Image</th><th scope="col">Version</th><th scope="col">Asset created (UTC)</th><th scope="col">unKernel</th><th scope="col" class="num">Download</th><th scope="col">SHA-256</th></tr></thead><tbody>${images
-  .map(
-    (i) =>
-      `<tr><th scope="row"><a href="${esc(index.images[i.name])}">${esc(i.name)}</a><p>${esc(i.description)}</p></th><td><a href="${esc(i.releaseUrl)}">${esc(i.version)}</a></td><td><time datetime="${esc(i.assetCreatedAt)}">${esc(i.assetCreatedAt.slice(0, 10))}</time></td><td><code>${esc(i.unkernelVersion)}</code></td><td class="num"><a href="${esc(i.url)}">${mib(i.size)}</a></td><td>${hash(i.sha256)}</td></tr>`,
-  )
-  .join("")}</tbody></table></div>
-</section>
-
 <section class="wrap" id="compatibility" aria-labelledby="compat-title">
 <p class="eyebrow">Compatibility</p><h2 id="compat-title">Images follow the kernel.</h2>
-<p class="lede">Each guest image is built for one unKernel. When an update moves the CLI to a different unKernel, it also prepares matching images for every distro you have cached, so a guest never boots an image built for another kernel.</p>
-<div class="scroll"><table><thead><tr><th scope="col">unKernel</th><th scope="col">CLI releases</th><th scope="col">debian, alpine</th><th scope="col">debian:docker</th></tr></thead><tbody>${kernels
+<p class="lede">A CLI release boots one unKernel, and only images built for that unKernel run on it. Match on <code>unkernelVersion</code>.</p>
+<div class="scroll"><table><thead><tr><th scope="col">unKernel</th><th scope="col">CLI releases</th>${images
+  .map((i) => `<th scope="col">${esc(i.name)}</th>`)
+  .join("")}</tr></thead><tbody>${kernels
   .map(
     (k) =>
-      `<tr><th scope="row"><code>${esc(k.version)}</code></th><td>${k.cli.length > 1 ? `${k.cli.at(-1)} – ${k.cli[0]}` : k.cli[0]}</td><td><a href="${unkernelRepo}/releases/tag/v${esc(k.version)}">upstream</a></td><td>${k.docker.join(", ") || "—"}</td></tr>`,
+      `<tr><th scope="row"><code>${esc(k.version)}</code></th><td>${k.cli.length > 1 ? `${k.cli.at(-1)} – ${k.cli[0]}` : k.cli[0]}</td>${images
+        .map((i) => `<td>${built(k.version, i.name).join(", ") || "—"}</td>`)
+        .join("")}</tr>`,
   )
   .join("")}</tbody></table></div>
-</section>
-
-<section class="wrap" id="verify" aria-labelledby="verify-title">
-<p class="eyebrow">Verification</p><h2 id="verify-title">The registry points. GitHub serves. The CLI checks.</h2>
-<ol class="steps">
-<li><h3>Read the metadata</h3><p><code>update</code> fetches <code>/v1/cli/stable.json</code>, or the tag you pass with <code>--to</code>, and the debian:docker list when that image is involved.</p></li>
-<li><h3>Check the source</h3><p>Each URL must be the exact GitHub Releases address for that tag. An entry that points anywhere else is rejected, along with any size or SHA-256 that isn’t well formed.</p></li>
-<li><h3>Check the bytes</h3><p>Downloads land in a staging directory. The CLI compares their size and SHA-256 with the metadata before extracting anything.</p></li>
-<li><h3>Swap in place</h3><p>The new binary replaces the old one with a single rename, and only if the installed binary didn’t change meanwhile. A new image revision is activated together with the CLI.</p></li>
-</ol>
-<p class="lede">You can check an archive by hand the same way:</p>
-<pre class="block"><code>curl -fsSLO ${esc(stable.targets[targets[0]].url)}
-shasum -a 256 uncontainer-${targets[0]}.tar.gz
-<span class="dim"># ${stable.targets[targets[0]].sha256}</span></code></pre>
 </section>
 
 <section class="wrap" id="api" aria-labelledby="api-title">
@@ -192,12 +197,20 @@ shasum -a 256 uncontainer-${targets[0]}.tar.gz
       `<div><dt>${path.includes("{") ? `<code>GET ${path}</code>` : `<a href="${path}"><code>GET ${path}</code></a>`}</dt><dd>${text}</dd></div>`,
   )
   .join("")}</dl>
-<p class="lede">Schema ${index.schema}. Clients should ignore fields they don’t recognize. The documents are regenerated from GitHub Releases after every CLI and debian:docker release.</p>
-<pre class="block" aria-label="Contents of /v1/cli/stable.json"><span class="dim">/v1/cli/stable.json</span>
-<code>${esc(JSON.stringify(stable, null, 2))}</code></pre>
+<h3>Fields</h3>
+<div class="scroll"><table class="fields"><tbody>${fields
+  .map(
+    ([what, text]) => `<tr><th scope="row">${what}</th><td>${text}</td></tr>`,
+  )
+  .join("")}</tbody></table></div>
+<p class="lede">Schema ${index.schema}. Clients should ignore fields they don’t recognize. Every URL points at a GitHub Releases asset, and the documents are regenerated from those releases after each CLI and debian:docker release.</p>
+<h3>Check a download by hand</h3>
+<pre class="block"><code>curl -fsSLO ${esc(archive.url)}
+shasum -a 256 uncontainer-${targets[0]}.tar.gz
+<span class="dim"># expected: ${archive.sha256}</span></code></pre>
 </section>
 </main>
-<footer class="wrap"><span>unContainer registry</span><nav aria-label="Elsewhere"><a href="${site}/">uncontainer.dev</a><a href="${site}/docs/">Docs</a><a href="${repo}">GitHub</a><a href="/llms.txt">llms.txt</a></nav></footer>
+<footer class="wrap"><span>unContainer registry</span><nav aria-label="Elsewhere"><a href="${site}/">uncontainer.dev</a><a href="${updateDocs}">Update docs</a><a href="${repo}">GitHub</a><a href="/llms.txt">llms.txt</a></nav></footer>
 <span role="status" class="sr" id="copy-status"></span>
 <script>${copyScript()}</script>
 </body></html>
@@ -205,20 +218,17 @@ shasum -a 256 uncontainer-${targets[0]}.tar.gz
 
 const llms = `# unContainer registry
 
-> Static JSON metadata for unContainer CLI releases and guest images. \`uncontainer update\` reads it. Files download from GitHub Releases and are verified by size and SHA-256.
+> Static JSON metadata for unContainer CLI releases and guest images: download URL, size and SHA-256 of each file. The files are served by GitHub Releases. \`uncontainer update\` reads this registry.
 
-Stable CLI: ${stable.version} (unKernel ${stable.unkernelVersion}).
+Stable CLI: ${stable.version} (unKernel ${stable.unkernelVersion}). Images: ${images.map((i) => `${i.name} ${label(i.entries[0])}`).join(", ")}.
 
 ## Endpoints
 
 ${endpoints.map(([path, text]) => `- [${path}](${host}${path.replace("{tag}", stable.version)}): ${text}`).join("\n")}
 
-## Commands
-
-${updates.map(([cmd, text]) => `- \`${cmd}\`: ${text}`).join("\n")}
-
 ## Optional
 
+- [How updating works](${updateDocs})
 - [unContainer docs](${site}/llms.txt)
 `;
 
@@ -256,11 +266,11 @@ section{padding:72px 0;border-bottom:1px solid var(--line)}
 .eyebrow{margin:0 0 10px;font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--orange)}
 h1{margin:0 0 20px;font-size:clamp(38px,6vw,64px);line-height:1.02;letter-spacing:-.04em}
 h1 em{font-style:normal;color:var(--orange)}
-h2{margin:0 0 22px;font-size:clamp(26px,3.4vw,36px);line-height:1.1;letter-spacing:-.025em}
-h3{margin:0 0 6px;font-size:16px}
-.lede{max-width:68ch;color:var(--muted)}.lede code{color:var(--paper)}
+h2{margin:0 0 18px;font-size:clamp(26px,3.4vw,36px);line-height:1.1;letter-spacing:-.025em}
+h3{margin:34px 0 12px;font-size:17px}
+.lede{max-width:68ch;color:var(--muted);margin:0 0 26px}.lede code{color:var(--paper)}
 .hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:56px;align-items:center;padding-top:64px}
-.hero .command{margin-top:26px;max-width:460px}
+.hero .command{max-width:520px}
 .command{display:flex;align-items:center;gap:10px;padding:11px 12px;border:1px solid var(--line);background:#101112;font-family:var(--mono);font-size:14px}
 .command>[aria-hidden]{color:var(--orange)}
 .copy{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
@@ -277,32 +287,37 @@ button:hover{border-color:var(--orange);color:var(--orange)}
 .targets li>span{text-align:right;color:var(--muted)}
 .targets .hash{grid-column:1/-1}
 .hash .copy code{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal;color:var(--muted)}
-.fine{margin-top:14px!important;font-size:12px;color:var(--muted)}
-.commands{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px}
-.commands p{margin:8px 0 0;color:var(--muted);font-size:15px}
-.note{margin:26px 0 0;padding-left:14px;border-left:2px solid var(--orange);color:var(--muted);max-width:72ch}
+.fine{margin:14px 0 0;font-size:12px;color:var(--muted);font-family:var(--mono)}
+.images{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px}
+.image{display:flex;flex-direction:column;border:1px solid var(--line);background:var(--panel);padding:22px}
+.image-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.image h3{margin:0;font:700 20px var(--mono)}
+.version{font:600 15px var(--mono);color:var(--ram)}
+.desc{margin:8px 0 16px;color:var(--muted);font-size:15px}
+.image dl{margin:0 0 16px;font-size:13px}
+.image dl div{display:grid;grid-template-columns:86px 1fr;gap:10px;padding:7px 0;border-top:1px dashed var(--line)}
+.image dt{color:var(--muted);font-family:var(--mono);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.image dd{margin:0;font-family:var(--mono);overflow-wrap:anywhere}
+.image .hash{margin-top:auto}
+.image .fine a{color:var(--muted)}
 .scroll{overflow-x:auto;border:1px solid var(--line);background:var(--panel)}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:middle}
 thead th{font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
 tbody tr:last-child>*{border-bottom:0}
 tbody th{font-family:var(--mono)}td{font-family:var(--mono);color:var(--muted)}td a{color:var(--paper)}
+.fields td{white-space:normal;line-height:1.9;font-family:system-ui,sans-serif}.fields code{color:var(--paper)}
 .num{text-align:right}
-td .hash{display:block;max-width:300px}
-.steps{list-style:none;counter-reset:s;margin:0 0 30px;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px}
-.steps li{counter-increment:s;border-top:2px solid var(--line);padding-top:14px}
-.steps li::before{content:"0" counter(s);display:block;margin-bottom:8px;font:600 12px var(--mono);color:var(--orange)}
-.steps p{margin:0;color:var(--muted);font-size:15px}.steps code{color:var(--paper)}
 .block{margin:0;padding:18px;border:1px solid var(--line);background:#101112;font:13px/1.6 var(--mono);overflow-x:auto}
 .dim{color:#8a8983}
-.endpoints{margin:0 0 20px;border-top:1px solid var(--line)}
+.endpoints{margin:0;border-top:1px solid var(--line)}
 .endpoints div{display:grid;grid-template-columns:minmax(0,340px) 1fr;gap:20px;padding:14px 0;border-bottom:1px solid var(--line)}
 .endpoints dt{font-family:var(--mono);font-size:14px}.endpoints dt a{text-decoration:none;color:var(--orange)}
 .endpoints dd{margin:0;color:var(--muted)}
+#api .lede{margin-top:18px}
 footer{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:28px 0 48px;font:14px var(--mono);color:var(--muted)}
 footer nav{display:flex;gap:20px;flex-wrap:wrap}
 :focus-visible{outline:2px solid var(--orange);outline-offset:3px}
-@media (max-width:820px){.hero{grid-template-columns:1fr;gap:36px}header nav{margin-left:0;width:100%}section{padding:52px 0}.endpoints div{grid-template-columns:1fr;gap:4px}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:520px){.steps{grid-template-columns:1fr}}
+@media (max-width:820px){.hero{grid-template-columns:1fr;gap:36px}header nav{margin-left:0;width:100%}section{padding:52px 0}.endpoints div{grid-template-columns:1fr;gap:4px}}
 `;
 }
