@@ -1,5 +1,5 @@
 {
-  "baseSHA256": "2b4d5ce3a4eaec57d772bce26d15647b1fd9fd48d52eeb2563b3a1bd66735115",
+  "baseSHA256": "dc82c43f120ba8e0ff9444dc80da489519c8e97fcd9c979b99630e12f297046a",
   "guest": [
     {
       "url": "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/zstd-1.6.0-r1.apk",
