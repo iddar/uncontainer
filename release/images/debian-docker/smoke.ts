@@ -1,3 +1,4 @@
+import { defaultDockerRevision } from "../../../src/variant.js";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { join, resolve } from "node:path";
@@ -37,7 +38,7 @@ try {
         version:
           process.env.GITHUB_REF_NAME?.match(
             /^image-debian-docker-v([1-9]\d*)$/,
-          )?.[1] ?? "1",
+          )?.[1] ?? defaultDockerRevision,
         unkernelVersion: unkernel.version,
         file,
         size: Bun.file(path).size,

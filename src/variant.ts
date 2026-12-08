@@ -8,6 +8,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import kernel from "unkernel/package.json";
 
+export const defaultDockerRevision = "2";
 const image = "debian-docker.erofs";
 const manifestName = "debian-docker.json";
 const images = join(
@@ -36,7 +37,7 @@ function location(revision: string) {
 
 async function selected(kernelVersion: string) {
   const path = join(images, "active.sqlite");
-  if (!(await Bun.file(path).exists())) return "1";
+  if (!(await Bun.file(path).exists())) return defaultDockerRevision;
   const db = new Database(path, { readonly: true });
   try {
     db.exec("PRAGMA busy_timeout=5000");
@@ -48,13 +49,13 @@ async function selected(kernelVersion: string) {
         )
         .get()
     )
-      return "1";
+      return defaultDockerRevision;
     return (
       db
         .query<{ revision: string }, [string]>(
           "SELECT revision FROM selected WHERE kernel = ?",
         )
-        .get(kernelVersion)?.revision ?? "1"
+        .get(kernelVersion)?.revision ?? defaultDockerRevision
     );
   } finally {
     db.close();

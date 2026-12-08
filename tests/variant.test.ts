@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { defaultDockerRevision } from "../src/variant.js";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -48,7 +49,7 @@ test("image consent, immutable cache and concurrent download verification", asyn
   const bytes = Buffer.alloc(1024 * 1024, 42);
   const manifest = {
     variant: "debian:docker",
-    version: "1",
+    version: defaultDockerRevision,
     unkernelVersion: kernel.version,
     file: "debian-docker.erofs",
     size: bytes.length,

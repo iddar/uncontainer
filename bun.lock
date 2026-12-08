@@ -5,7 +5,7 @@
     "": {
       "name": "uncontainer",
       "dependencies": {
-        "unkernel": "0.2.0-261127-3b71fa5",
+        "unkernel": "0.3.0-261208-e33fa0c",
       },
       "devDependencies": {
         "@types/bun": "^1.4.5",
@@ -21,6 +21,6 @@
 
     "undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
 
-    "unkernel": ["unkernel@0.2.0-261127-3b71fa5", "", { "bin": "dist/cli.mjs" }, "sha512-GoHaEnhdJkK9JNU2q8uy1VYjhdnZrolQxPPpQIPr4wQQzK0PjICIOkvwSBo/PuEj8J0r4ygMHTKFEvJKsTRi8A=="],
+    "unkernel": ["unkernel@0.3.0-261208-e33fa0c", "", { "bin": { "unkernel": "dist/cli.mjs" } }, "sha512-6+to7Y3fOcTYrIeR5dzPgK3lRAcPTcl1NeNhL39yTIuWvCXGcv9DSfIYG0dAMlgvGYcsYO5afTVQcGSrYNs0CQ=="],
   }
 }

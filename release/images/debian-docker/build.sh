@@ -5,7 +5,7 @@ export LC_ALL=C DEBIAN_FRONTEND=noninteractive
 test "$(dpkg --print-architecture)" = arm64
 apt-get -qq update
 apt-get -yq install --no-install-recommends erofs-utils ca-certificates > /dev/null
-echo '18e863fd85a63b26f1b017ad76f560f169e8dde74619f0378f72bfaae22db30d  /base.erofs' | sha256sum -c -
+echo '15c80aff5089bf6cbcd82964bcecafa1bea5086aa526170bcbd4974b947cdf78  /base.erofs' | sha256sum -c -
 root=$(mktemp -d)
 fsck.erofs --extract="$root" /base.erofs
 
@@ -37,6 +37,16 @@ touch dev/null
 chmod 666 dev/null
 chroot . apt-get -o Acquire::https::CaInfo=/tmp/snapshot-ca.crt -o APT::Update::Error-Mode=any update
 chroot . apt-get -o Acquire::https::CaInfo=/tmp/snapshot-ca.crt install -y --no-install-recommends docker.io docker-cli docker-compose crun
+# dockerd can start from sysv-rc before the first interactive docker command.
+install -d -m 0755 etc/docker
+cat > etc/docker/daemon.json <<'DOCKER'
+{
+  "ip6tables": false,
+  "default-cgroupns-mode": "host",
+  "default-runtime": "kw-crun",
+  "runtimes": { "kw-crun": { "path": "/usr/local/libexec/kw-docker-runtime" } }
+}
+DOCKER
 chroot . usermod -aG docker user
 chroot . apt-get clean
 mv /tmp/orig-debian.sources etc/apt/sources.list.d/debian.sources

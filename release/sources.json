@@ -1,7 +1,7 @@
 {
   "bunRevision": "1.4.4+38afee6c8",
-  "unkernelVersion": "0.2.0-261127-3b71fa5",
-  "kernelSHA256": "a392c07118118e1ba608197a76be87281f9e8ca3e4d5c9a691c787787b02147d",
+  "unkernelVersion": "0.3.0-261208-e33fa0c",
+  "kernelSHA256": "d22b3b9da315ac1ac3f4553eb3df3b9f3387d5ca4d62182189722f44e3f1085e",
   "archives": [
     {
       "file": "bun.tar.gz",
@@ -10,13 +10,13 @@
     },
     {
       "file": "unkernel.tar.gz",
-      "url": "https://codeload.github.com/pithings/unkernel/tar.gz/3b71fa5637821e8db851a5cd63a7899c9eefe0c3",
-      "sha256": "84798f7873e3d7befb871cfb32901e4503588de383db3900bd6a7d48dfca2e65"
+      "url": "https://codeload.github.com/pithings/unkernel/tar.gz/e33fa0cd7c874eda0f3d586eb58832b14ccea7b1",
+      "sha256": "b79d64cf90b99daaa9f30f8855abe538df1a27da962289424f4e015031b7e373"
     },
     {
       "file": "linux.tar.xz",
-      "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.4.tar.xz",
-      "sha256": "b11b6df8295e8e991ff040b71aaa4994a8b55caa23b6b092907f195b5840fd1f"
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.8.tar.xz",
+      "sha256": "92e118f37ec9971bb20f91144cc5907fac4af7899f60109681ce2462e0e22eec"
     },
     {
       "file": "busybox.tar.bz2",

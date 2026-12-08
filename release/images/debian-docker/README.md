@@ -4,7 +4,7 @@ The `Debian Docker image` workflow runs on a native ARM64 Linux runner. A
 manual run builds the EROFS image, boots it offline under unKernel, runs a
 container and packages its corresponding sources as a downloadable artifact.
 Pushing the matching image tag publishes that artifact in its own GitHub Release.
-The first revision uses `image-debian-docker-v1`. The image release keeps the
+This kernel uses `image-debian-docker-v2`. The image release keeps the
 CLI release selected as GitHub's latest release.
 
 To reproduce the image build on an ARM64 machine with Docker, Bun and Python
@@ -12,7 +12,7 @@ To reproduce the image build on an ARM64 machine with Docker, Bun and Python
 
 ```sh
 bun install --frozen-lockfile
-out="$PWD/dist/image-v1"
+out="$PWD/dist/image-v2"
 mkdir -p "$out"
 base=$(bun -e 'import {fetchDistro} from "unkernel/node"; console.log(await fetchDistro("debian"))')
 docker run --rm --platform linux/arm64 \

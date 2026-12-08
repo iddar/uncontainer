@@ -104,7 +104,7 @@ ${meta({ title: "unContainer — An isolated Linux for every agent", description
 <h1>A Linux for every agent.<br><em>Your disk stays flat.</em></h1>
 <p class="lead">unContainer gives each Git worktree its own disposable Linux session. Builds, dependencies and Docker state live in guest memory and disappear when the session closes.</p>
 <div class="actions"><a class="primary" href="#install">Install unContainer ↓</a><a href="/docs/">Read the docs →</a></div>
-<p class="platform">No Docker Desktop, no VM manager, no sudo · macOS ARM64 / Linux ARM64</p></div>
+<p class="platform"><a href="${github}/releases/tag/v0.5.1">v0.5.1 release notes ↗</a> · Linux 7.3.8 · macOS ARM64 / Linux ARM64</p></div>
 ${fleet()}</section>
 
 <section id="problem"><div class="section-head"><p class="eyebrow">The problem</p>
@@ -176,7 +176,7 @@ fix/login  debian  255 MiB   1024 MiB   2     none     57161→3000</pre>
 
 <section id="how" class="split"><div><p class="eyebrow">How it works</p>
 <h2>A Linux kernel in an ordinary process.</h2>
-<p>unContainer runs the real Linux kernel compiled to WebAssembly through <a href="https://github.com/pithings/unkernel">unkernel</a>. Each session is a process on your host, not a VM you manage.</p>
+<p>unContainer runs the real Linux kernel compiled to WebAssembly through <a href="https://github.com/pithings/unkernel/releases/tag/v0.3.0-261208-e33fa0c">unkernel 0.3.0-261208-e33fa0c</a>. Each session runs as a process on your host. Choose Debian 13.7, Alpine 3.24.4 or Debian with Docker Engine and Compose.</p>
 <p>The distro image is mounted read-only under an in-memory overlay. That is why a guest can install, build and run Docker without growing your disk.</p></div>
 ${architecture()}</section>
 

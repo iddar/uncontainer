@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { defaultDockerRevision } from "../src/variant.js";
 import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir, homedir } from "node:os";
@@ -12,7 +13,7 @@ test("the foreground CLI prepares an optional distro and reuses an open session 
   const base = Bun.file(await fetchDistro("debian"));
   const manifest = {
     variant: "debian:docker",
-    version: "1",
+    version: defaultDockerRevision,
     unkernelVersion: kernel.version,
     file: "debian-docker.erofs",
     size: base.size,

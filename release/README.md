@@ -20,7 +20,7 @@ To publish, push a stable version tag of the form `vMAJOR.MINOR.PATCH` on the in
 
 Use **Actions → Debian Docker image → Run workflow** to build the ARM64 filesystem, boot its Docker daemon and prepare the downloadable image and source assets. See the [image notices](images/debian-docker/NOTICES.md) for the inventory and source archive layout.
 
-The CLI has a default image revision and remembers updates per unKernel version. Publish the matching image release (initial tag `image-debian-docker-v1`) before tagging a CLI release that depends on it. Keep the image release outside GitHub's “Latest” CLI release. Tagged CLI builds boot the public variant with both packaged binaries before publication. Changes to documentation alone require neither an image rebuild nor a version tag.
+The CLI has a default image revision and remembers updates per unKernel version. Publish the matching image release (`image-debian-docker-v2` for this kernel) before tagging a CLI release that depends on it. Keep the image release outside GitHub's “Latest” CLI release. Tagged CLI builds boot the public variant with both packaged binaries before publication. Changes to documentation alone require neither an image rebuild nor a version tag.
 
 ## Update registry
 
@@ -78,6 +78,6 @@ bun run build:bin --target=bun-darwin-arm64 \
 
 ## Rebuild the kernel and initial RAM filesystem
 
-The unkernel source archive includes `kernel/build.sh`, `kernel/patches/linux/`, the guest tools, initramfs sources, compiler patches and the upstream release workflow. Its Linux base is commit `7595a62d45ee1a2297eafa5f2ef5d0a45142d84d` (v7.3.4). The separate Linux archive supplies the unpatched source. For BusyBox, use Alpine's `main/busybox/APKBUILD`, patches and configuration at aports commit `c3ef5d10e6ef6528852c51f0564963e2f8c1be19` with the supplied 1.37.0 upstream source. This aports revision is recorded in the pinned Alpine package's metadata.
+The unkernel source archive includes `kernel/build.sh`, `kernel/patches/linux/`, the guest tools, initramfs sources, compiler patches and the upstream release workflow. Its Linux base is commit `5c986616994475d0e5f56f22dfddd2fadcd2c07b` (v7.3.8). The separate Linux archive supplies the unpatched source. For BusyBox, use Alpine's `main/busybox/APKBUILD`, patches and configuration at aports commit `c3ef5d10e6ef6528852c51f0564963e2f8c1be19` with the supplied 1.37.0 upstream source. This aports revision is recorded in the pinned Alpine package's metadata.
 
 Follow the pinned unkernel README and `.github/workflows/release.yml` on Linux for the build prerequisites and release settings, including `KW_RELEASE=1`. The resulting asset is `vendor/build/bundle/unkernel.wasm`. To use your own build, copy that file over `node_modules/unkernel/dist/unkernel.wasm` in the uncontainer source checkout after installing dependencies, then run the standard `build:bin` command. The release packager checks the original kernel digest when preparing official artifacts.

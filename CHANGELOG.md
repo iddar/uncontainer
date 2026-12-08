@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-08
+
+### Changed
+
+- New sessions boot Linux 7.3.8 with unkernel `0.3.0-261208-e33fa0c`. The standard guest images use Debian 13.7 and Alpine 3.24.4.
+- The optional `debian:docker` guest uses image revision 2, built for this kernel. Run `uncontainer update` to upgrade the CLI and your installed Docker image together.
+
 ## 0.5.0 - 2026-11-28
 
 ### Added
